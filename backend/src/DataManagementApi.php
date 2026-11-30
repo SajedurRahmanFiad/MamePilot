@@ -54,7 +54,7 @@ final class DataManagementApi extends BaseService
                 'sampleRow' => [
                     'orderNumber' => 'ORD-1001', 'orderDate' => '2026-07-22', 'customerName' => 'Rahim Ahmed',
                     'customerPhone' => '01700000000', 'customerAddress' => 'Dhanmondi, Dhaka', 'companyPage' => '',
-                    'status' => 'On Hold', 'productName' => 'Premium T-Shirt', 'quantity' => '2', 'rate' => '850',
+                    'status' => 'Draft', 'productName' => 'Premium T-Shirt', 'quantity' => '2', 'rate' => '850',
                     'discount' => '100', 'shipping' => '80', 'paidAmount' => '500', 'notes' => 'Call before delivery',
                     'courier' => '', 'trackingNumber' => '', 'sourceAd' => 'Facebook',
                 ],

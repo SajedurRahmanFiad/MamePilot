@@ -14,7 +14,7 @@ import type { OrderReportDateMode } from '../../types';
 
 const DATE_MODE_LABELS: Record<OrderReportDateMode, string> = {
   created: 'Orders created during',
-  on_hold: 'On Hold during',
+  on_hold: 'Draft / On Hold during',
   processing: 'Processing during',
   courier: 'Courier assigned during',
   picked: 'Picked during',
@@ -313,7 +313,7 @@ const OrderReport: React.FC = () => {
             <SummaryCard label={processingLabel} value={reportData?.processingCount ?? 0} color="border-l-yellow-400" />
             <SummaryCard label="Picked" value={reportData?.pickedCount ?? 0} color="border-l-indigo-400" />
             <SummaryCard label="Courier Assigned" value={reportData?.courierAssignedCount ?? 0} color="border-l-purple-400" />
-            <SummaryCard label="On Hold" value={reportData?.onHoldCount ?? 0} color="border-l-cyan-400" />
+            <SummaryCard label="Draft / On Hold" value={reportData?.onHoldCount ?? 0} color="border-l-cyan-400" />
             <SummaryCard label="Partially Delivered" value={reportData?.partialDeliveredCount ?? 0} color="border-l-teal-400" />
           </div>
 
@@ -335,7 +335,7 @@ const OrderReport: React.FC = () => {
                 <InsightRow label={processingLabel} value={(reportData?.processingCount ?? 0).toLocaleString()} valueClass="text-yellow-600" />
                 <InsightRow label="Picked" value={(reportData?.pickedCount ?? 0).toLocaleString()} valueClass="text-indigo-600" />
                 <InsightRow label="Courier Assigned" value={(reportData?.courierAssignedCount ?? 0).toLocaleString()} valueClass="text-purple-600" />
-                <InsightRow label="On Hold" value={(reportData?.onHoldCount ?? 0).toLocaleString()} valueClass="text-cyan-600" />
+                <InsightRow label="Draft / On Hold" value={(reportData?.onHoldCount ?? 0).toLocaleString()} valueClass="text-cyan-600" />
                 <InsightRow label="Partially Delivered" value={(reportData?.partialDeliveredCount ?? 0).toLocaleString()} valueClass="text-teal-600" />
               </div>
             </div>

@@ -355,10 +355,10 @@ preloaders.add(DeveloperNotes.preload);
         isAuthenticated ? (can('orders.view') ? <Layout><OrderDetails /></Layout> : <Navigate to={defaultProtectedRoute} replace />) : <Navigate to="/login" replace />
       } />
       <Route path="/print-collage/:id" element={
-        isAuthenticated ? (capabilitiesLoading ? <RouteFallback /> : can('orders.view') && capabilitySettings?.businessMode === 'sofa_cover' ? <PrintCollage /> : <Navigate to={defaultProtectedRoute} replace />) : <Navigate to="/login" replace />
+        isAuthenticated ? (capabilitiesLoading ? <RouteFallback /> : can('orders.view') && (capabilitySettings?.businessMode === 'sofa_cover' || capabilitySettings?.businessMode === 'general_retail') ? <PrintCollage /> : <Navigate to={defaultProtectedRoute} replace />) : <Navigate to="/login" replace />
       } />
       <Route path="/orders/:id/print-collage" element={
-        isAuthenticated ? (capabilitiesLoading ? <RouteFallback /> : can('orders.view') && capabilitySettings?.businessMode === 'sofa_cover' ? <PrintCollage /> : <Navigate to={defaultProtectedRoute} replace />) : <Navigate to="/login" replace />
+        isAuthenticated ? (capabilitiesLoading ? <RouteFallback /> : can('orders.view') && (capabilitySettings?.businessMode === 'sofa_cover' || capabilitySettings?.businessMode === 'general_retail') ? <PrintCollage /> : <Navigate to={defaultProtectedRoute} replace />) : <Navigate to="/login" replace />
       } />
       <Route path="/print-order/:id" element={
         isAuthenticated ? (can('orders.view') ? <PrintOrder /> : <Navigate to={defaultProtectedRoute} replace />) : <Navigate to="/login" replace />

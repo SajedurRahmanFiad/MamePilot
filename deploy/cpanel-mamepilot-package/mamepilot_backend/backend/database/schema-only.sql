@@ -390,6 +390,7 @@ CREATE TABLE IF NOT EXISTS invoice_settings (
   logo_width INT NOT NULL DEFAULT 120,
   logo_height INT NOT NULL DEFAULT 120,
   footer TEXT NULL,
+  enable_order_collages TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id)
@@ -4214,6 +4215,14 @@ CREATE TABLE IF NOT EXISTS delivery_person_payroll_credits (
   CONSTRAINT fk_delivery_person_payroll_credits_person FOREIGN KEY (delivery_person_id) REFERENCES delivery_persons (id) ON DELETE CASCADE,
   CONSTRAINT fk_delivery_person_payroll_credits_created_by FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migration: 2026-11-30_general_business_order_collages.sql
+CALL sp_add_col('invoice_settings', 'enable_order_collages', 'TINYINT(1) NOT NULL DEFAULT 0');
+
+-- Migration: 2026-11-30_order_draft_status_healing.sql
+-- Skipped data-mutating statement from 2026-11-30_order_draft_status_healing.sql.
+
+-- Skipped data-mutating statement from 2026-11-30_order_draft_status_healing.sql.
 
 DROP VIEW IF EXISTS orders_with_customer_creator;
 

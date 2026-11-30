@@ -2,7 +2,7 @@
 
 MamePilot integrates with AwajDigital voice surveys. A newly created order is
 queued only when its order status matches the single trigger status selected
-in Voice Survey settings (the default is `On Hold`). The queue creates one Awaj survey for one customer and
+in Voice Survey settings (the default is `Draft`). The queue creates one Awaj survey for one customer and
 passes the order id in metadata.
 
 ## Current flow

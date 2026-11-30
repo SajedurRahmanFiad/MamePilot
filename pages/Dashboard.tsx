@@ -46,6 +46,7 @@ const EXPENSE_COLORS = ['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6', '
 
 const EMPLOYEE_STATUS_STYLES: Record<OrderStatus, { valueClass: string; barClass: string; trackClass: string }> = {
   [OrderStatus.CREATED]: { valueClass: 'text-gray-500', barClass: 'bg-gray-500', trackClass: 'bg-gray-100' },
+  [OrderStatus.DRAFT]: { valueClass: 'text-gray-500', barClass: 'bg-gray-500', trackClass: 'bg-gray-100' },
   [OrderStatus.ON_HOLD]: { valueClass: 'text-amber-500', barClass: 'bg-amber-500', trackClass: 'bg-amber-100' },
   [OrderStatus.PROCESSING]: { valueClass: 'text-sky-500', barClass: 'bg-sky-500', trackClass: 'bg-sky-100' },
   [OrderStatus.CUTTING_AND_SEWING]: { valueClass: 'text-amber-600', barClass: 'bg-amber-600', trackClass: 'bg-amber-100' },
@@ -245,7 +246,7 @@ const Dashboard: React.FC = () => {
   const employeeComparisonMax = Math.max(0, ...employeeComparisonRows.map((row) => row.orderCount));
   const employeeStatusTotal = employeeSnapshot?.employeeStatusSnapshot.reduce((sum, item) => sum + item.value, 0) ?? 0;
   const employeeStatusValue = (status: OrderStatus): number => employeeSnapshot?.employeeStatusSnapshot.find((item) => item.status === status)?.value ?? 0;
-  const employeeActiveOrders = employeeStatusValue(OrderStatus.ON_HOLD) + employeeStatusValue(OrderStatus.PROCESSING) + employeeStatusValue(OrderStatus.PICKED);
+  const employeeActiveOrders = employeeStatusValue(OrderStatus.DRAFT) + employeeStatusValue(OrderStatus.ON_HOLD) + employeeStatusValue(OrderStatus.PROCESSING) + employeeStatusValue(OrderStatus.PICKED);
   const employeeCompletedOrders = employeeStatusValue(OrderStatus.COMPLETED);
   const employeeExceptionOrders = employeeStatusValue(OrderStatus.RETURNED) + employeeStatusValue(OrderStatus.CANCELLED);
   const employeeCompletionRate = employeeStatusTotal > 0 ? Math.round((employeeCompletedOrders / employeeStatusTotal) * 100) : 0;

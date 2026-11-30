@@ -160,6 +160,7 @@ const OrderDetails: React.FC = () => {
   const fabricConsumptionRows = readyFabricRows.filter(({ item }) => item.fabricStockUsed != null);
   const { data: companySettings } = useCompanySettings();
   const { data: invoiceSettings } = useInvoiceSettings();
+  const showOrderCollages = isSofaCover || (capabilitySettings?.businessMode === 'general_retail' && Boolean(invoiceSettings?.enableOrderCollages));
   const weightUnit = companySettings?.weightUnit || 'kg';
   const heightUnit = companySettings?.heightUnit || 'cm';
   const weightLabel = weightUnit === 'pound' ? 'lb' : weightUnit === 'gram' ? 'g' : 'kg';
@@ -247,6 +248,8 @@ const OrderDetails: React.FC = () => {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showRefundModal, setShowRefundModal] = useState(false);
   const [showStatusTransitionModal, setShowStatusTransitionModal] = useState(false);
+  const [showOnHoldModal, setShowOnHoldModal] = useState(false);
+  const [onHoldNote, setOnHoldNote] = useState('');
   const [fabricStockInputs, setFabricStockInputs] = useState<Record<string, string>>({});
   const [showCourierSelectionModal, setShowCourierSelectionModal] = useState(false);
   const [isExchangeConsignment, setIsExchangeConsignment] = useState(false);
@@ -361,7 +364,7 @@ const OrderDetails: React.FC = () => {
   const timelineItems = React.useMemo<OrderTimelineItem[]>(
     () => {
       const items: OrderTimelineItem[] = [
-        { label: 'Created', historyKey: 'created', description: 'Order created and held until processing begins.' },
+        { label: 'Created', historyKey: 'created', description: 'Order created as a draft until processing begins.' },
         { label: 'Processing', historyKey: 'processing', description: isSofaCover ? 'The order has been printed.' : translateInventoryText('Items are being prepared and packed for shipping.') },
       ];
 
@@ -696,6 +699,7 @@ const OrderDetails: React.FC = () => {
     // Build timeline entries, expanding multi-line payment history into separate events
     const baseEntries = [
       { key: 'created', label: 'Created', icon: ICONS.Plus, text: history.created || defaultCreated, timestamp: order.createdAt },
+      { key: 'onHold', label: 'On Hold', icon: ICONS.Clock, text: history.onHold },
       { key: 'processing', label: isSofaCover ? 'Printed' : 'Processing', icon: ICONS.ChevronRight, text: history.processing, timestamp: order.statusTimestamps?.processing },
       { key: 'cuttingAndSewing', label: 'Cutting and Sewing', icon: ICONS.ChevronRight, text: history.cuttingAndSewing, timestamp: order.statusTimestamps?.cuttingAndSewing },
       { key: 'ready', label: 'Ready', icon: ICONS.ChevronRight, text: history.ready, timestamp: order.statusTimestamps?.ready },
@@ -809,6 +813,7 @@ const OrderDetails: React.FC = () => {
 
     const lifecycleOrder: Record<string, number> = {
       created: 0,
+      onHold: 0.5,
       processing: 1,
       packed: 2,
       courier: 3,
@@ -1095,6 +1100,7 @@ const OrderDetails: React.FC = () => {
     && order?.status !== OrderStatus.EXCHANGE_CANCELLED
     && order?.status !== OrderStatus.RETURNED
     && order?.status !== OrderStatus.CANCELLED
+    && order?.status !== OrderStatus.DRAFT
     && order?.status !== OrderStatus.ON_HOLD
     && !sentToAnyCourier;
 
@@ -1188,7 +1194,7 @@ const OrderDetails: React.FC = () => {
     // as expected in the UI (Created -> Start processing). This allows
     // users to move orders into processing even when there's no explicit
     // payment history recorded yet.
-    const isEffectivelyCreated = order.status === OrderStatus.CREATED || order.status === OrderStatus.ON_HOLD;
+    const isEffectivelyCreated = order.status === OrderStatus.CREATED || order.status === OrderStatus.DRAFT || order.status === OrderStatus.ON_HOLD;
     if (isEffectivelyCreated && !hasProcessing) {
       return {
         action: 'process' as const,
@@ -1203,7 +1209,7 @@ const OrderDetails: React.FC = () => {
     const hasCourierAssigned = order.status === OrderStatus.COURIER_ASSIGNED || Boolean(order.history?.courier);
     const hasPicked = Boolean(order.history?.picked) || order.status === OrderStatus.PICKED;
 
-    if (!hasConfirmed && (order.status === OrderStatus.CREATED || order.status === OrderStatus.ON_HOLD)) {
+    if (!hasConfirmed && (order.status === OrderStatus.CREATED || order.status === OrderStatus.DRAFT || order.status === OrderStatus.ON_HOLD)) {
       return {
         action: 'confirm' as const,
         label: 'Confirm',
@@ -1300,7 +1306,7 @@ const OrderDetails: React.FC = () => {
     canEditCurrentOrder = (order.status === OrderStatus.PICKED && !!isAdminAccessUser)
       || can('orders.editAny')
       || (can('orders.editOwn') && order.createdBy === user?.id);
-  } else if (order.status === OrderStatus.ON_HOLD || order.status === OrderStatus.PROCESSING || order.status === OrderStatus.EXCHANGE_PROCESSING) {
+  } else if (order.status === OrderStatus.DRAFT || order.status === OrderStatus.ON_HOLD || order.status === OrderStatus.PROCESSING || order.status === OrderStatus.EXCHANGE_PROCESSING) {
     canEditCurrentOrder = can('orders.editAny') || (can('orders.editOwn') && order.createdBy === user?.id);
   } else if (order.status === OrderStatus.PICKED) {
     // Admins and Developers are allowed to edit picked orders
@@ -1336,6 +1342,22 @@ const OrderDetails: React.FC = () => {
       console.error('Failed to update order status:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to update order status');
       return false;
+    }
+  };
+
+  const confirmMoveToOnHold = async () => {
+    if (!order) return;
+    try {
+      await updateMutation.mutateAsync({
+        id: order.id,
+        updates: { status: OrderStatus.ON_HOLD, onHoldNote: onHoldNote.trim() },
+      });
+      setShowOnHoldModal(false);
+      setOnHoldNote('');
+      toast.success('Order moved to On Hold');
+    } catch (err) {
+      console.error('Failed to move order to On Hold:', err);
+      toast.error(err instanceof Error ? err.message : 'Failed to move order to On Hold');
     }
   };
 
@@ -2213,6 +2235,8 @@ const OrderDetails: React.FC = () => {
   };
 
   const canMarkCurrentOrderPicked = canMoveCurrentOrderToPickedPermission && (order.status === OrderStatus.PROCESSING || order.status === OrderStatus.COURIER_ASSIGNED);
+  const canMoveCurrentOrderToOnHold = canMoveCurrentOrderToProcessing
+    && (order.status === OrderStatus.DRAFT || order.status === OrderStatus.CREATED);
   const canFinalizeCurrentOrder = canFinalizeOrders && (order.status === OrderStatus.PICKED || order.status === OrderStatus.EXCHANGE_PICKED || order.status === OrderStatus.PENDING_DELIVERED);
   const canShowActionsMenu =
     canEditCurrentOrder
@@ -2221,10 +2245,11 @@ const OrderDetails: React.FC = () => {
     || (sentToAnyCourier && canUseCourierAutomation)
     || canCancelCurrentOrder
     || canDeleteCurrentOrder
+    || canMoveCurrentOrderToOnHold
     || canUseFraudChecker
     || canProcessReturnExchange
     || canAssignExchangeCourier
-    || isSofaCover;
+    || showOrderCollages;
 
   const openPrintCollagePage = () => {
     if (!order?.id) return;
@@ -2274,6 +2299,8 @@ const OrderDetails: React.FC = () => {
   const latestSurveyEvent = order.surveyEvents?.[order.surveyEvents.length - 1];
   const SURVEY_INDICATOR_VISIBLE_STATUSES = new Set([
     OrderStatus.CREATED,
+    OrderStatus.DRAFT,
+    OrderStatus.DRAFT,
     OrderStatus.ON_HOLD,
     OrderStatus.PROCESSING,
     OrderStatus.COURIER_ASSIGNED,
@@ -2383,7 +2410,7 @@ const OrderDetails: React.FC = () => {
                     <button onClick={() => { handlePrintOrder(id!, navigate); setIsActionOpen(false); }} className="md:hidden w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
                       {ICONS.Print} Print
                     </button>
-                    {isSofaCover && (
+                    {showOrderCollages && order.collageUrls?.some(Boolean) && (
                       <button onClick={() => { openPrintCollagePage(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
                         {ICONS.Print} Print Collage
                       </button>
@@ -2392,6 +2419,11 @@ const OrderDetails: React.FC = () => {
                     {canEditCurrentOrder && (
                       <button onClick={() => navigate(`/orders/edit/${order.id}`)} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
                         {ICONS.Edit} Edit Order
+                      </button>
+                    )}
+                    {canMoveCurrentOrderToOnHold && (
+                      <button onClick={() => { setOnHoldNote(''); setShowOnHoldModal(true); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-amber-50 flex items-center gap-2 font-bold text-amber-700">
+                        Move to On Hold
                       </button>
                     )}
                     {isSofaCover && order.deliveryPersonId && (
@@ -3374,6 +3406,37 @@ const OrderDetails: React.FC = () => {
         hideDateTime
       />
 
+      <Modal
+        isOpen={showOnHoldModal}
+        onClose={() => { if (!updateMutation.isPending) setShowOnHoldModal(false); }}
+        title="Move Order to On Hold"
+        size="sm"
+        footer={(
+          <div className="flex w-full gap-2">
+            <Button variant="ghost" className="flex-1" disabled={updateMutation.isPending} onClick={() => setShowOnHoldModal(false)}>Cancel</Button>
+            <Button className="flex-1" loading={updateMutation.isPending} onClick={() => { void confirmMoveToOnHold(); }}>
+              Confirm On Hold
+            </Button>
+          </div>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">Add an optional note about why this order is on hold.</p>
+          <label className="block space-y-1.5 text-sm font-semibold text-gray-700" htmlFor="on-hold-note">
+            Note <span className="font-normal text-gray-400">(optional)</span>
+            <textarea
+              id="on-hold-note"
+              value={onHoldNote}
+              onChange={(event) => setOnHoldNote(event.target.value)}
+              maxLength={1000}
+              rows={4}
+              placeholder="Add context for the team..."
+              className="w-full resize-y rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm font-normal outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+            />
+          </label>
+        </div>
+      </Modal>
+
       {isSofaCover && (pendingStatusTransition?.action === 'process' || pendingStatusTransition?.action === 'ready' || requiresDeliveryShippingExpenseSelection) ? (
         <Modal
           isOpen={showStatusTransitionModal}
@@ -3382,7 +3445,7 @@ const OrderDetails: React.FC = () => {
           size="sm"
           footer={(
             <div className="flex w-full flex-col gap-2">
-              {pendingStatusTransition?.action === 'process' && (
+              {pendingStatusTransition?.action === 'process' && showOrderCollages && order.collageUrls?.some(Boolean) && (
                 <Button
                   type="button"
                   variant="outline"

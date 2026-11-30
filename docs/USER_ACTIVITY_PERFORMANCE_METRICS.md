@@ -57,7 +57,7 @@ Every current order status is assigned to one displayed group:
 
 | Group | Included current statuses |
 | --- | --- |
-| On Hold | `On Hold`, plus legacy `Created` records |
+| Draft / On Hold | `Draft` and `On Hold`, plus legacy `Created` records |
 | Processing | `Processing`, `Courier assigned`, `Exchange processing` |
 | Picked | `Picked`, `Exchange picked` |
 | Completed | `Completed`, `Exchange delivered` |

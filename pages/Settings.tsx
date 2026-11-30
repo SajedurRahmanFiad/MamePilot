@@ -190,6 +190,7 @@ const SettingsPage: React.FC = () => {
     return `${origin}/api/courier-webhook.php?provider=${provider}`;
   };
   const PAYROLL_STATUS_OPTIONS = [
+    OrderStatus.DRAFT,
     OrderStatus.ON_HOLD,
     OrderStatus.PROCESSING,
     OrderStatus.PICKED,
@@ -202,7 +203,7 @@ const SettingsPage: React.FC = () => {
     countedStatuses: PAYROLL_STATUS_OPTIONS,
   });
   const payrollSettings = walletSettings;
-  const [invoiceSettings, setInvoiceSettings] = useState({ logoWidth: 120, logoHeight: 120, footer: '' });
+  const [invoiceSettings, setInvoiceSettings] = useState({ logoWidth: 120, logoHeight: 120, footer: '', enableOrderCollages: false });
   const [systemDefaults, setSystemDefaults] = useState<Settings['defaults']>({ 
     defaultAccountId: '', 
     defaultPaymentMethod: '', 
@@ -249,7 +250,7 @@ const SettingsPage: React.FC = () => {
     missedCallRetryCount: 3,
     noKeyRetryMinutes: 10,
     noKeyRetryCount: 2,
-    triggerStatuses: ['On Hold'],
+    triggerStatuses: ['Draft'],
     responseDictionary: {},
   });
   const [smsSettings, setSmsSettings] = useState<SmsSettings>({
@@ -507,8 +508,8 @@ const SettingsPage: React.FC = () => {
         noKeyRetryCount: voiceSurveySettingsData.noKeyRetryCount ?? 2,
         responseDictionary: voiceSurveySettingsData.responseDictionary ?? {},
         triggerStatuses: [voiceSurveySettingsData.triggerStatuses?.[0] === 'Created'
-          ? 'On Hold'
-          : (voiceSurveySettingsData.triggerStatuses?.[0] || 'On Hold')],
+          ? 'Draft'
+          : (voiceSurveySettingsData.triggerStatuses?.[0] || 'Draft')],
       });
     }
   }, [voiceSurveySettingsData]);
@@ -669,9 +670,14 @@ const SettingsPage: React.FC = () => {
     orderJustSavedRef.current = true;
     invoiceJustSavedRef.current = true;
     if (response?.order) queryClient.setQueryData(['settings', 'order'], response.order);
-    if (response?.invoice) queryClient.setQueryData(['settings', 'invoice'], response.invoice);
+    if (response?.invoice) {
+      queryClient.setQueryData(['settings', 'invoice'], response.invoice);
+      if (invoiceSettings.enableOrderCollages && !response.invoice.enableOrderCollages) {
+        toast.error('Collage settings were not saved. Apply the latest schema-only database update and try again.');
+      }
+    }
     saveDb();
-  }, [orderSettings, invoiceSettings, batchUpdateMutation, queryClient]);
+  }, [orderSettings, invoiceSettings, batchUpdateMutation, queryClient, toast]);
   const { isSaving: orderSaving, trigger: triggerOrderSave } = useAutoSave({ save: saveOrder });
   useEffect(() => {
     if (!orderSettingsData || !invoiceSettingsData) return;
@@ -1559,6 +1565,23 @@ const SettingsPage: React.FC = () => {
                   </div>
                 </div>
               </section>
+              {capabilitySettings?.businessMode === 'general_retail' && (
+                <section className="space-y-4">
+                  <h3 className="text-xl font-bold text-gray-800 border-b pb-4">Order Options</h3>
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 bg-white p-4">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(invoiceSettings.enableOrderCollages)}
+                      onChange={(event) => setInvoiceSettings({ ...invoiceSettings, enableOrderCollages: event.target.checked })}
+                      className="mt-0.5 h-4 w-4 accent-[var(--primary-color,#0f2f57)]"
+                    />
+                    <span>
+                      <span className="block text-sm font-bold text-gray-800">Enable collage uploads and printing in orders</span>
+                      <span className="mt-1 block text-xs text-gray-500">Show the collage upload and print options on general business orders.</span>
+                    </span>
+                  </label>
+                </section>
+              )}
             </div>
           )}
 
@@ -2409,14 +2432,14 @@ const SettingsPage: React.FC = () => {
                     <div className="space-y-2">
                       <span className="text-sm font-semibold text-gray-700">Trigger auto-call for this order status</span>
                       <select
-                        value={voiceSurveySettings.triggerStatuses[0] || 'On Hold'}
+                        value={voiceSurveySettings.triggerStatuses[0] || 'Draft'}
                         onChange={(event) => setVoiceSurveySettings((settings) => ({
                           ...settings,
                           triggerStatuses: [event.target.value],
                         }))}
                         className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900 outline-none focus:border-[#0f2f57]"
                       >
-                        {['On Hold', 'Processing'].map((status) => (
+                        {['Draft', 'On Hold', 'Processing'].map((status) => (
                           <option key={status} value={status}>{getStatusDisplayName(status, capabilitySettings?.businessMode)}</option>
                         ))}
                       </select>

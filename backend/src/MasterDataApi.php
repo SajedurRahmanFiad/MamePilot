@@ -2282,6 +2282,7 @@ final class MasterDataApi extends BaseService
             'logoWidth' => (int) ($row['logo_width'] ?? 120),
             'logoHeight' => (int) ($row['logo_height'] ?? 120),
             'footer' => (string) ($row['footer'] ?? ''),
+            'enableOrderCollages' => (bool) ($row['enable_order_collages'] ?? false),
         ];
     }
 
@@ -2297,6 +2298,7 @@ final class MasterDataApi extends BaseService
                 'logo_width' => array_key_exists('logoWidth', $params) ? (int) $params['logoWidth'] : $current['logoWidth'],
                 'logo_height' => array_key_exists('logoHeight', $params) ? (int) $params['logoHeight'] : $current['logoHeight'],
                 'footer' => array_key_exists('footer', $params) ? $params['footer'] : $current['footer'],
+                'enable_order_collages' => array_key_exists('enableOrderCollages', $params) ? (int) (bool) $params['enableOrderCollages'] : (int) $current['enableOrderCollages'],
             ],
             fn(): array => $this->fetchInvoiceSettings()
         );

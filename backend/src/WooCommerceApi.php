@@ -621,7 +621,7 @@ final class WooCommerceApi extends BaseService
                 'customerId' => $customer['id'],
                 'pageId' => (string) $store['company_page_id'],
                 'orderDate' => $orderDate,
-                'status' => 'On Hold',
+                'status' => 'Draft',
                 'items' => $items,
                 'subtotal' => $subtotal,
                 'discount' => $discount,

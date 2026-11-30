@@ -732,7 +732,7 @@ const Orders: React.FC<{ mode?: 'orders' | 'pos' }> = ({ mode = 'orders' }) => {
         pageId: sourceOrder.pageId,
         pageSnapshot: sourceOrder.pageSnapshot,
         createdBy: user?.id || sourceOrder.createdBy,
-        status: OrderStatus.ON_HOLD,
+        status: OrderStatus.DRAFT,
         items: sourceOrder.items,
         subtotal: sourceOrder.subtotal,
         discount: sourceOrder.discount,
@@ -758,7 +758,7 @@ const Orders: React.FC<{ mode?: 'orders' | 'pos' }> = ({ mode = 'orders' }) => {
       return can('orders.editAny') || (can('orders.editOwn') && order.createdBy === user?.id);
     }
 
-    if (order.status === OrderStatus.ON_HOLD || order.status === OrderStatus.PROCESSING || order.status === OrderStatus.EXCHANGE_PROCESSING) {
+    if (order.status === OrderStatus.DRAFT || order.status === OrderStatus.ON_HOLD || order.status === OrderStatus.PROCESSING || order.status === OrderStatus.EXCHANGE_PROCESSING) {
       if (can('orders.editAny')) return true;
       return can('orders.editOwn') && order.createdBy === user?.id;
     }
@@ -1019,6 +1019,7 @@ const Orders: React.FC<{ mode?: 'orders' | 'pos' }> = ({ mode = 'orders' }) => {
       && order.status !== OrderStatus.RETURNED
       && order.status !== OrderStatus.CANCELLED
       && order.status !== OrderStatus.ON_HOLD
+      && order.status !== OrderStatus.DRAFT
       && !sentToAnyCourier
   );
 

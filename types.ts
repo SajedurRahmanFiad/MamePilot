@@ -188,6 +188,7 @@ export interface DashboardSettings {
 
 export enum OrderStatus {
   CREATED = 'Created',
+  DRAFT = 'Draft',
   ON_HOLD = 'On Hold',
   PROCESSING = 'Processing',
   CUTTING_AND_SEWING = 'Cutting and Sewing',
@@ -977,6 +978,7 @@ export interface Order {
     completed?: string;
     returned?: string;
     cancelled?: string;
+    onHold?: string;
     expense?: string;
     payment?: string;
     returnExchange?: string;
@@ -1080,6 +1082,7 @@ export interface AutomaticSmsOutcome {
 export type OrderCreationResult = Order & { smsNotification?: AutomaticSmsOutcome };
 
 export type OrderUpdate = Partial<Order> & {
+  onHoldNote?: string;
   paymentAmount?: number;
   paymentAccountId?: string;
   paymentMethod?: string;
@@ -1301,6 +1304,7 @@ export interface UserActivityPerformanceReportPage {
 
 export interface DashboardOrderMetrics {
   total: number;
+  draft: number;
   onHold: number;
   processing: number;
   courierAssigned: number;
@@ -1603,6 +1607,7 @@ export interface Settings {
     logoWidth: number;
     logoHeight: number;
     footer: string;
+    enableOrderCollages?: boolean;
   };
   defaults: {
     defaultAccountId: string;

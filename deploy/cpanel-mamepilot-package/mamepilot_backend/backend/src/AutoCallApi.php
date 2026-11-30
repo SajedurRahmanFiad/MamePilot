@@ -141,7 +141,7 @@ final class AutoCallApi extends BaseService
             $insertParams = $this->insertBindings($data);
             $this->database->execute(
                 'INSERT INTO voice_survey_settings (id, enabled, delay_minutes, api_token, sender, template_name, webhook_secret, webhook_url, balance, pulse_seconds, taka_per_pulse, recharge_notification_enabled, max_survey_time_seconds, missed_call_retry_minutes, missed_call_retry_count, no_key_retry_minutes, no_key_retry_count, trigger_statuses, created_at, updated_at) VALUES (:id, 0, 5, :api_token, :sender, :template_name, :webhook_secret, :webhook_url, :balance, :pulse_seconds, :taka_per_pulse, :recharge_notification_enabled, 120, 30, 3, 10, 2, :trigger_statuses, :created_at, :updated_at)',
-                array_merge($insertParams, [':id' => $this->stringId(null), ':trigger_statuses' => '["On Hold"]', ':created_at' => $now, ':updated_at' => $now])
+                array_merge($insertParams, [':id' => $this->stringId(null), ':trigger_statuses' => '["Draft"]', ':created_at' => $now, ':updated_at' => $now])
             );
         } else {
             [$setClause, $setParams] = $this->database->buildSetClause($data);
@@ -1341,12 +1341,12 @@ final class AutoCallApi extends BaseService
      */
     private function normalizeTriggerStatuses(mixed $statuses): array
     {
-        $allowed = ['On Hold', 'Processing'];
+        $allowed = ['Draft', 'On Hold', 'Processing'];
         if (is_array($statuses)) {
             foreach ($statuses as $status) {
                 $normalized = trim((string) $status);
                 if ($normalized === 'Created') {
-                    return ['On Hold'];
+                    return ['Draft'];
                 }
                 if (in_array($normalized, $allowed, true)) {
                     return [$normalized];
@@ -1354,7 +1354,7 @@ final class AutoCallApi extends BaseService
             }
         }
 
-        return ['On Hold'];
+        return ['Draft'];
     }
 
     /** @return array<string, string> */

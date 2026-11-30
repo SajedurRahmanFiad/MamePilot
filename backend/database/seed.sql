@@ -41,7 +41,7 @@ VALUES (
   'payroll-default',
   1,
   0.00,
-  '["On Hold","Processing","Picked","Completed","Cancelled"]'
+  '["Draft","On Hold","Processing","Picked","Completed","Cancelled"]'
 )
 ON DUPLICATE KEY UPDATE
   id = id;

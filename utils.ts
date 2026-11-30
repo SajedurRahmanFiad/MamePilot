@@ -370,6 +370,7 @@ export const getBillActivityDate = (bill: Pick<Bill, 'createdAt' | 'billDate' | 
 export const getOrderStatusHistoryField = (status: OrderStatus): string | null => {
   const statusToHistoryField: Record<OrderStatus, string> = {
     [OrderStatus.CREATED]: 'created',
+    [OrderStatus.DRAFT]: 'created',
     [OrderStatus.ON_HOLD]: 'created',
     [OrderStatus.PROCESSING]: 'processing',
     [OrderStatus.CUTTING_AND_SEWING]: 'cuttingAndSewing',

@@ -67,7 +67,9 @@ const CustomerDetails: React.FC = () => {
 
   const getStatusColor = (status: OrderStatus) => {
     switch (status) {
-      case OrderStatus.ON_HOLD: return 'bg-gray-100 text-gray-600';
+      case OrderStatus.DRAFT:
+        return 'bg-gray-100 text-gray-600';
+      case OrderStatus.ON_HOLD: return 'bg-amber-100 text-amber-700';
       case OrderStatus.PROCESSING: return 'bg-[#e6f0ff] text-[#3c5a82]';
       case OrderStatus.CUTTING_AND_SEWING: return 'bg-amber-100 text-amber-700';
       case OrderStatus.PICKED: return 'bg-purple-100 text-purple-600';
@@ -102,7 +104,7 @@ const CustomerDetails: React.FC = () => {
         pageId: order.pageId,
         pageSnapshot: order.pageSnapshot,
         createdBy: order.createdBy,
-        status: OrderStatus.ON_HOLD,
+        status: OrderStatus.DRAFT,
         items: order.items,
         subtotal: order.subtotal,
         discount: order.discount,
@@ -293,7 +295,7 @@ const CustomerDetails: React.FC = () => {
                       (() => {
                         const creatorName = order.creatorName || userMap.get(order.createdBy) || '—';
                         const canEditOrder =
-                          order.status === OrderStatus.ON_HOLD &&
+                          (order.status === OrderStatus.DRAFT || order.status === OrderStatus.ON_HOLD) &&
                           (can('orders.editAny') || canAccessRecord(order.createdBy, 'orders.editOwn', 'orders.editAny'));
                         const canShowOrderActions = canEditOrder || canCreateOrders;
 

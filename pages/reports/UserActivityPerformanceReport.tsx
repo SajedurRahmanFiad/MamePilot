@@ -146,7 +146,7 @@ const buildUserReportPdfHtml = (params: {
   ];
 
   const statusRows: [string, number][] = [
-    ['On Hold', report.metrics.onHoldOrders],
+    ['Draft / On Hold', report.metrics.onHoldOrders],
     ['Processing', report.metrics.processingOrders],
     ['Picked', report.metrics.pickedOrders],
     ['Completed', report.metrics.completedOrders],
@@ -1090,7 +1090,7 @@ const UserActivityPerformanceReport: React.FC = () => {
             {reports.map((report) => {
               const isLogExpanded = expandedLogUserIds.includes(report.user.id);
               const statusRows = [
-                { label: 'On Hold', value: report.metrics.onHoldOrders, color: 'bg-amber-500', track: 'bg-amber-100' },
+                { label: 'Draft / On Hold', value: report.metrics.onHoldOrders, color: 'bg-amber-500', track: 'bg-amber-100' },
                 { label: 'Processing', value: report.metrics.processingOrders, color: 'bg-sky-500', track: 'bg-sky-100' },
                 { label: 'Picked', value: report.metrics.pickedOrders, color: 'bg-cyan-500', track: 'bg-cyan-100' },
                 { label: 'Completed', value: report.metrics.completedOrders, color: 'bg-emerald-500', track: 'bg-emerald-100' },

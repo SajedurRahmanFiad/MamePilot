@@ -382,7 +382,7 @@ GRAPHQL, ['first' => 50, 'after' => $cursor]);
                 $notes = '';
                 $saved = $this->withSystemUser($systemUser, fn(): array => $this->operations->createOrder([
                     'customerId' => $customer['id'], 'pageId' => (string) $store['company_page_id'], 'orderDate' => $orderDate,
-                    'status' => 'On Hold', 'items' => $items, 'subtotal' => $subtotal, 'discount' => $discount,
+                    'status' => 'Draft', 'items' => $items, 'subtotal' => $subtotal, 'discount' => $discount,
                     'shipping' => $shipping, 'total' => $total, 'paidAmount' => $paid, 'notes' => $notes,
                     'sourceAd' => 'Shopify', 'history' => ['created' => 'Imported from Shopify automatically on ' . gmdate('c') . '.'],
                 ]));

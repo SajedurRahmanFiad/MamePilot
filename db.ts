@@ -41,6 +41,7 @@ const defaultSettings: Settings = {
     unitAmount: 0,
     unitAmountType: 'amount',
     countedStatuses: [
+      OrderStatus.DRAFT,
       OrderStatus.ON_HOLD,
       OrderStatus.PROCESSING,
       OrderStatus.PICKED,

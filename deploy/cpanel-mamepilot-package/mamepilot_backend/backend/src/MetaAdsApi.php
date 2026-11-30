@@ -2284,7 +2284,7 @@ final class MetaAdsApi extends BaseService
 
     private function aggregateAttributedPipeline(string $from, string $to): array
     {
-        $openStatuses = ['On Hold', 'Processing', 'Courier assigned', 'Picked', 'Exchange pending', 'Exchange processing', 'Exchange picked', 'Created'];
+        $openStatuses = ['Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked', 'Exchange pending', 'Exchange processing', 'Exchange picked', 'Created'];
         $placeholders = [];
         $bindings = [];
         foreach ($openStatuses as $i => $status) {

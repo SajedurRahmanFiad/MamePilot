@@ -62,7 +62,7 @@ paths:
     post:
       operationId: createOrder
       summary: Create an order
-      description: Requires orders.create and the issuer's current MamePilot orders.create permission. New orders start On Hold.
+      description: Requires orders.create and the issuer's current MamePilot orders.create permission. New orders start Draft.
       requestBody:
         required: true
         content:
@@ -682,7 +682,7 @@ components:
     SortVendors: {name: sort_by, in: query, schema: {type: string, enum: [created_at, name, total_purchases, due_amount], default: created_at}}
     SortAccounts: {name: sort_by, in: query, schema: {type: string, enum: [created_at, name, type, current_balance], default: created_at}}
     RecordId: {name: id, in: path, required: true, schema: {type: string}}
-    OrderStatus: {name: status, in: query, description: Comma-separated canonical statuses; Created is accepted as an alias for On Hold., schema: {type: string}}
+    OrderStatus: {name: status, in: query, description: Comma-separated canonical statuses; Created is accepted as an alias for Draft., schema: {type: string}}
     OrderStatusNot: {name: status_not, in: query, schema: {type: string}}
     DeliveryStatus: {name: delivery_status, in: query, schema: {type: string, enum: [delivered, partially_delivered, not_delivered, returned, cancelled]}}
     OrderPaymentStatus: {name: payment_status, in: query, schema: {type: string, enum: [unpaid, partially_paid, paid, overpaid, refunded]}}

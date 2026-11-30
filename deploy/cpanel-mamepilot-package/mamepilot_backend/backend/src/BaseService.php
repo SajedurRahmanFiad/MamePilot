@@ -7,9 +7,9 @@ namespace App;
 abstract class BaseService
 {
     protected const DEFAULT_PAGE_SIZE = 25;
-    protected const DEFAULT_PAYROLL_STATUSES = ['On Hold', 'Processing', 'Courier assigned', 'Picked', 'Completed', 'Exchange delivered', 'Cancelled'];
+    protected const DEFAULT_PAYROLL_STATUSES = ['Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked', 'Completed', 'Exchange delivered', 'Cancelled'];
     protected const ALL_ORDER_STATUSES = [
-        'On Hold', 'Processing', 'Cutting and Sewing', 'Ready', 'Courier assigned', 'Picked', 'Completed',
+        'Draft', 'On Hold', 'Processing', 'Cutting and Sewing', 'Ready', 'Courier assigned', 'Picked', 'Completed',
         'Exchange processing', 'Exchange picked', 'Exchange delivered', 'Exchange returned',
         'Exchange cancelled', 'Returned', 'Cancelled',
     ];
@@ -1407,7 +1407,7 @@ abstract class BaseService
     {
         $normalized = trim($status);
         if ($normalized === 'Created') {
-            return 'On Hold';
+            return 'Draft';
         }
 
         $exchangeStatuses = [

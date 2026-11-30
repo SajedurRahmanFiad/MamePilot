@@ -21,6 +21,7 @@ use App\MetaAdsApi;
 use App\MessengerApi;
 use App\LeadApi;
 use App\OperationsApi;
+use App\OrderDraftStatusHealing;
 use App\OrderPostCreateEffects;
 use App\WhatsAppApi;
 use App\WooCommerceApi;
@@ -58,6 +59,7 @@ try {
         error_log('MamePilot automatic update cron self-heal failed: ' . $exception->getMessage());
     }
     $database = new Database($config);
+    OrderDraftStatusHealing::run($database, $config);
     $auth = new Auth($config, $database);
     if ($externalApiRequest) {
         $response = (new ExternalDataApi($database, $auth, $config))->handleRequest(

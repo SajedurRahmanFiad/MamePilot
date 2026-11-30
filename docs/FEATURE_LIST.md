@@ -30,7 +30,7 @@ The owner can choose which numbers and charts appear on the dashboard, so each t
 
 - **Creating an order** — pick the customer, add the items, adjust discount/shipping, and the app calculates the total by itself. You can even type only the customer's name and phone and the app fills the rest in.
 - **Adding a little extra** — attach a note, link the order to a Facebook or WhatsApp ad so you know where it came from, and choose which of your brand pages it belongs to.
-- **Following the order** — every order moves through clear stages: Created → On Hold → Processing → Courier assigned → Picked → Completed. You can always see what stage it's at and what happened and when.
+- **Following the order** — every order starts as a Draft, can be moved to On Hold, and then follows Processing → Courier assigned → Picked → Completed. Draft and On Hold orders can both enter the same fulfillment timeline.
 - **Working the stages** — with one click you can release a held order for processing, hand it to the courier, mark it picked up, or complete it as delivered or returned.
 - **Handing orders to a courier** — send a single order or many at once to Steadfast, CarryBee, Paperfly, or Pathao (see Couriers section).
 - **Partially delivered orders** — if a customer received only part of the order, record exactly which items came back; the app updates stock, shipping, and payments automatically.

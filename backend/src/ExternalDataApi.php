@@ -600,7 +600,7 @@ final class ExternalDataApi extends BaseService
             if (!isset($filters[$statusKey])) continue;
             $statusValues = is_array($filters[$statusKey]) ? $filters[$statusKey] : explode(',', (string) $filters[$statusKey]);
             $filters[$statusKey] = implode(',', array_map(
-                static fn($status): string => trim((string) $status) === 'Created' ? 'On Hold' : trim((string) $status),
+                static fn($status): string => trim((string) $status) === 'Created' ? 'Draft' : trim((string) $status),
                 $statusValues
             ));
         }
@@ -660,7 +660,7 @@ final class ExternalDataApi extends BaseService
     {
         $history = "CASE WHEN JSON_VALID(o.history) = 1 THEN o.history ELSE '{}' END";
         return "CASE
-            WHEN o.status = 'Created' THEN 'On Hold'
+            WHEN o.status = 'Created' THEN 'Draft'
             WHEN o.status = 'Processing' AND TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT({$history}, '$.exchangeProcessing')), '')) <> '' THEN 'Exchange processing'
             WHEN o.status = 'Picked' AND TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT({$history}, '$.exchangePicked')), '')) <> '' THEN 'Exchange picked'
             WHEN o.status = 'Completed' AND TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT({$history}, '$.exchangeDelivered')), '')) <> '' THEN 'Exchange delivered'

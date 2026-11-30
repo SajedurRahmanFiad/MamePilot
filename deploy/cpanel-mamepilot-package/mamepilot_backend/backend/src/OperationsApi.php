@@ -1323,7 +1323,7 @@ final class OperationsApi extends BaseService
         $status = (string) ($row['status'] ?? '');
         $editableStatus = $this->isSofaCoverBusinessMode()
             ? !in_array($status, ['Completed', 'Returned', 'Cancelled', 'partially_delivered', 'Exchange delivered'], true)
-            : in_array($status, ['On Hold', 'Processing', 'Exchange processing'], true);
+            : in_array($status, ['Draft', 'On Hold', 'Processing', 'Exchange processing'], true);
         if ($editableStatus && $this->userHasScopedPermissionForRecord($user, $createdBy, 'orders.editOwn', 'orders.editAny')) {
             return;
         }
@@ -1452,6 +1452,15 @@ final class OperationsApi extends BaseService
                 $this->isSofaCoverBusinessMode() ? 'orders.moveToPrintedOwn' : 'orders.moveOnHoldToProcessingOwn',
                 $this->isSofaCoverBusinessMode() ? 'orders.moveToPrintedAny' : 'orders.moveOnHoldToProcessingAny',
                 'You do not have permission to move this order to processing.'
+            );
+        }
+        if ($nextStatus !== $previousStatus && $nextStatus === 'On Hold' && in_array($previousStatus, ['Created', 'Draft'], true)) {
+            $this->assertUserCanManageOrderRecord(
+                $user,
+                $existingRow,
+                'orders.moveOnHoldToProcessingOwn',
+                'orders.moveOnHoldToProcessingAny',
+                'You do not have permission to move this order to On Hold.'
             );
         }
         if (($nextStatus !== $previousStatus && $nextStatus === 'Cutting and Sewing') || $cuttingAndSewingChanged) {
@@ -2924,7 +2933,7 @@ final class OperationsApi extends BaseService
                     SUM(CASE WHEN o.status IN ('Completed', 'Exchange delivered') THEN 1 ELSE 0 END) AS completedOrders,
                     SUM(CASE WHEN o.status IN ('Processing', 'Courier assigned', 'Exchange processing') THEN 1 ELSE 0 END) AS processingOrders,
                     SUM(CASE WHEN o.status IN ('Picked', 'Exchange picked') THEN 1 ELSE 0 END) AS pickedOrders,
-                    SUM(CASE WHEN o.status IN ('On Hold', 'Created') THEN 1 ELSE 0 END) AS onHoldOrders,
+                    SUM(CASE WHEN o.status IN ('Draft', 'On Hold', 'Created') THEN 1 ELSE 0 END) AS onHoldOrders,
                     SUM(CASE WHEN o.status IN ('Returned', 'Exchange returned') THEN 1 ELSE 0 END) AS returnedOrders,
                     SUM(CASE WHEN o.status IN ('Cancelled', 'Exchange cancelled') THEN 1 ELSE 0 END) AS cancelledOrders,
                     COALESCE(SUM(o.total), 0) AS orderValue,
@@ -3617,8 +3626,8 @@ final class OperationsApi extends BaseService
         }
 
         $statusColumnByStatus = [
+            'Draft' => 'created_at',
             'On Hold' => 'created_at',
-            'Created' => 'created_at',
             'Processing' => 'processed_at',
             'Courier assigned' => 'courier_assigned_at',
             'Picked' => 'picked_at',
@@ -3791,8 +3800,8 @@ final class OperationsApi extends BaseService
         $hasDirectPurchasePriceCogs = !$hasPurchases && (bool) ($cogsDefaults['calculate_cogs_from_purchase_price'] ?? false);
 
         $statusKeyMap = [
+            'Draft' => 'draft',
             'On Hold' => 'onHold',
-            'Created' => 'onHold',
             'Processing' => 'processing',
             'Courier assigned' => 'courierAssigned',
             'Picked' => 'picked',
@@ -3810,6 +3819,7 @@ final class OperationsApi extends BaseService
 
         $baseMetrics = [
             'total' => 0,
+            'draft' => 0,
             'onHold' => 0,
             'processing' => 0,
             'courierAssigned' => 0,
@@ -4429,14 +4439,13 @@ final class OperationsApi extends BaseService
             'SELECT
                 COUNT(*) AS totalCreated,
                 COALESCE(SUM(CASE WHEN created_at >= :today_start AND created_at <= :today_end THEN 1 ELSE 0 END), 0) AS createdToday,
-                COALESCE(SUM(CASE WHEN status = :on_hold THEN 1 ELSE 0 END), 0) AS pendingOrders
+                COALESCE(SUM(CASE WHEN status IN (\'Draft\', \'On Hold\') THEN 1 ELSE 0 END), 0) AS pendingOrders
              FROM orders
              WHERE deleted_at IS NULL
                AND created_by = :created_by',
             [
                 ':today_start' => $filters['todayStartUtc'],
                 ':today_end' => $filters['todayEndUtc'],
-                ':on_hold' => 'On Hold',
                 ':created_by' => $currentUserId,
             ]
         ) ?? [];
@@ -4454,6 +4463,7 @@ final class OperationsApi extends BaseService
         );
 
         $statusCounts = [
+            'Draft' => 0,
             'On Hold' => 0,
             'Processing' => 0,
             'Picked' => 0,
@@ -4550,6 +4560,7 @@ final class OperationsApi extends BaseService
             'myPendingOrders' => (int) ($summary['pendingOrders'] ?? 0),
             'walletBalance' => $walletBalance,
             'employeeStatusSnapshot' => [
+                ['status' => 'Draft', 'label' => 'Draft', 'value' => $statusCounts['Draft']],
                 ['status' => 'On Hold', 'label' => 'On Hold', 'value' => $statusCounts['On Hold']],
                 ['status' => 'Processing', 'label' => 'Processing', 'value' => $statusCounts['Processing']],
                 ['status' => 'Picked', 'label' => 'Picked', 'value' => $statusCounts['Picked']],
@@ -5655,7 +5666,7 @@ final class OperationsApi extends BaseService
             if ($status === 'Courier assigned') {
                 $courierAssignedCount++;
             }
-            if ($status === 'On Hold') {
+            if ($status === 'Draft' || $status === 'On Hold') {
                 $onHoldCount++;
             }
             if ($status === 'partially_delivered' || $status === 'pending_partial') {
@@ -5923,7 +5934,7 @@ final class OperationsApi extends BaseService
             $allocation = $this->allocateOrderNumber();
             $orderDate = $this->normalizeDateOnly((string) ($params['orderDate'] ?? '')) ?: gmdate('Y-m-d');
             $status = $this->canonicalOrderStatus(
-                (string) ($params['status'] ?? 'On Hold'),
+                (string) ($params['status'] ?? 'Draft'),
                 $this->jsonDecodeAssoc($params['history'] ?? [])
             );
             $items = is_array($params['items'] ?? null) ? $params['items'] : [];
@@ -6192,7 +6203,7 @@ final class OperationsApi extends BaseService
                 }
             }
 
-            $status = $hold ? 'On Hold' : 'Completed';
+            $status = $hold ? 'Draft' : 'Completed';
             $paidAmount = $hold ? 0.0 : $total;
             $changeAmount = $tendered > $total ? round($tendered - $total, 2) : 0.0;
 
@@ -6364,7 +6375,7 @@ final class OperationsApi extends BaseService
         });
     }
 
-    /** Pending (On Hold) POS sales against the walk-in customer, newest first. */
+    /** Pending Draft / On Hold POS sales against the walk-in customer, newest first. */
     public function fetchPosPendingSales(array $params = []): array
     {
         $rows = $this->database->fetchAll(
@@ -6374,10 +6385,10 @@ final class OperationsApi extends BaseService
              LEFT JOIN users u ON u.id = o.created_by
              WHERE o.deleted_at IS NULL
                AND o.customer_id = :customer_id
-               AND o.status = :status
+               AND o.status IN (\'Draft\', \'On Hold\')
              ORDER BY o.created_at DESC
              LIMIT 50',
-            [':customer_id' => 'walkin-customer', ':status' => 'On Hold']
+            [':customer_id' => 'walkin-customer']
         );
         return array_values(array_map(fn(array $row): array => $this->mapOrder($row), $rows));
     }
@@ -6398,7 +6409,7 @@ final class OperationsApi extends BaseService
                 throw new RuntimeException('Order not found.');
             }
             if (trim((string) ($row['customer_id'] ?? '')) !== 'walkin-customer'
-                || trim((string) ($row['status'] ?? '')) !== 'On Hold') {
+                || !in_array(trim((string) ($row['status'] ?? '')), ['Draft', 'On Hold'], true)) {
                 throw new RuntimeException('Only pending point-of-sale orders can be cancelled here.');
             }
 
@@ -6686,11 +6697,18 @@ final class OperationsApi extends BaseService
         $automaticCourierExpense = is_array($updates['courierAutomaticExpense'] ?? null)
             ? $updates['courierAutomaticExpense']
             : null;
-        unset($updates['courierAutomaticExpense']);
+        $onHoldNote = trim((string) ($updates['onHoldNote'] ?? ''));
+        $onHoldNote = preg_replace('/\s+/u', ' ', $onHoldNote) ?? $onHoldNote;
+        if (function_exists('mb_substr')) {
+            $onHoldNote = mb_substr($onHoldNote, 0, 1000);
+        } else {
+            $onHoldNote = substr($onHoldNote, 0, 1000);
+        }
+        unset($updates['courierAutomaticExpense'], $updates['onHoldNote']);
 
         $sendCourierAssignedSms = false;
         $queueAutomaticCall = false;
-        $result = $this->database->transaction(function () use ($actor, $id, $updates, $automaticCourierExpense, &$sendCourierAssignedSms, &$queueAutomaticCall): ?array {
+        $result = $this->database->transaction(function () use ($actor, $id, $updates, $automaticCourierExpense, $onHoldNote, &$sendCourierAssignedSms, &$queueAutomaticCall): ?array {
             $existingRow = $this->database->fetchOne(
                 'SELECT * FROM orders WHERE id = :id AND deleted_at IS NULL LIMIT 1 FOR UPDATE',
                 [':id' => $id]
@@ -6716,6 +6734,7 @@ final class OperationsApi extends BaseService
                 ? $this->canonicalOrderStatus((string) $updates['status'], $nextHistory)
                 : $previousStatus;
             $statusHistoryFieldMap = [
+                'On Hold' => 'onHold',
                 'Processing' => 'processing',
                 'Cutting and Sewing' => 'cuttingAndSewing',
                 'Ready' => 'ready',
@@ -6748,12 +6767,14 @@ final class OperationsApi extends BaseService
                     $localStatusChangedAt = (new \DateTimeImmutable($this->database->nowUtc(), new \DateTimeZone('UTC')))
                         ->setTimezone(new \DateTimeZone($this->config->timezone()));
                     $statusLabel = ucfirst(str_replace('_', ' ', $nextStatus));
-                    $historyText = sprintf(
-                        'Status changed to %s by %s, on %s.',
-                        $statusLabel,
-                        $actorName,
-                        $localStatusChangedAt->format('j M Y, h:i A')
-                    );
+                    $historyText = $nextStatus === 'On Hold'
+                        ? sprintf('Marked as On Hold by %s, on %s.%s', $actorName, $localStatusChangedAt->format('j M Y, h:i A'), $onHoldNote !== '' ? ' Note: ' . $onHoldNote : '')
+                        : sprintf(
+                            'Status changed to %s by %s, on %s.',
+                            $statusLabel,
+                            $actorName,
+                            $localStatusChangedAt->format('j M Y, h:i A')
+                        );
                     $nextHistory[$statusHistoryField] = $this->appendHistoryText($previousStatusHistory, $historyText);
                     $updates['history'] = $nextHistory;
                 }
@@ -10347,7 +10368,7 @@ final class OperationsApi extends BaseService
             $this->syncWalletCreditForOrder([
                 'id' => (string) $order['id'],
                 'createdBy' => (string) ($order['created_by'] ?? ''),
-                'status' => (string) ($order['status'] ?? 'On Hold'),
+                'status' => (string) ($order['status'] ?? 'Draft'),
                 'orderNumber' => (string) ($order['order_number'] ?? ''),
                 'orderDate' => (string) ($order['order_date'] ?? ''),
                 'createdAt' => $this->toIso($order['created_at'] ?? null),
@@ -13164,7 +13185,7 @@ SQL;
                 $this->syncWalletCreditForOrder([
                     'id' => $id,
                     'createdBy' => (string) ($orderRow['created_by'] ?? ''),
-                    'status' => (string) ($orderRow['status'] ?? 'On Hold'),
+                    'status' => (string) ($orderRow['status'] ?? 'Draft'),
                     'orderNumber' => (string) ($orderRow['order_number'] ?? ''),
                     'orderDate' => (string) ($orderRow['order_date'] ?? ''),
                     'createdAt' => $this->toIso($orderRow['created_at'] ?? null),
@@ -13656,18 +13677,19 @@ SQL;
     private function legacyOrderUndoTargets(string $currentStatus, array $history): array
     {
         $paths = [
+            'Draft' => [],
             'On Hold' => [],
-            'Processing' => ['On Hold'],
-            'Courier assigned' => ['Processing', 'On Hold'],
-            'Picked' => ['Courier assigned', 'Processing', 'On Hold'],
-            'Completed' => ['Picked', 'Courier assigned', 'Processing', 'On Hold'],
-            'Exchange processing' => ['Completed', 'Picked', 'Processing', 'On Hold'],
-            'Exchange picked' => ['Exchange processing', 'Completed', 'Picked', 'Processing', 'On Hold'],
-            'Exchange delivered' => ['Exchange picked', 'Exchange processing', 'Completed', 'Picked', 'Processing', 'On Hold'],
-            'Exchange returned' => ['Exchange delivered', 'Exchange picked', 'Exchange processing', 'Completed', 'Picked', 'Processing', 'On Hold'],
-            'Exchange cancelled' => ['Exchange picked', 'Exchange processing', 'Completed', 'Picked', 'Processing', 'On Hold'],
-            'Returned' => ['Completed', 'Picked', 'Courier assigned', 'Processing', 'On Hold'],
-            'Cancelled' => ['Picked', 'Courier assigned', 'Processing', 'On Hold'],
+            'Processing' => ['Draft', 'On Hold'],
+            'Courier assigned' => ['Processing', 'Draft', 'On Hold'],
+            'Picked' => ['Courier assigned', 'Processing', 'Draft', 'On Hold'],
+            'Completed' => ['Picked', 'Courier assigned', 'Processing', 'Draft', 'On Hold'],
+            'Exchange processing' => ['Completed', 'Picked', 'Processing', 'Draft', 'On Hold'],
+            'Exchange picked' => ['Exchange processing', 'Completed', 'Picked', 'Processing', 'Draft', 'On Hold'],
+            'Exchange delivered' => ['Exchange picked', 'Exchange processing', 'Completed', 'Picked', 'Processing', 'Draft', 'On Hold'],
+            'Exchange returned' => ['Exchange delivered', 'Exchange picked', 'Exchange processing', 'Completed', 'Picked', 'Processing', 'Draft', 'On Hold'],
+            'Exchange cancelled' => ['Exchange picked', 'Exchange processing', 'Completed', 'Picked', 'Processing', 'Draft', 'On Hold'],
+            'Returned' => ['Completed', 'Picked', 'Courier assigned', 'Processing', 'Draft', 'On Hold'],
+            'Cancelled' => ['Picked', 'Courier assigned', 'Processing', 'Draft', 'On Hold'],
         ];
         $targets = $paths[$currentStatus] ?? [];
         if (trim((string) ($history['completed'] ?? '')) === '') {
@@ -13716,7 +13738,7 @@ SQL;
         if (in_array((string) ($orderRow['status'] ?? ''), ['Completed', 'Returned', 'Exchange returned'], true)) {
             $targetSnapshot['paid_amount'] = null;
         }
-        if (in_array($targetStatus, ['Created', 'On Hold', 'Processing'], true)) {
+        if (in_array($targetStatus, ['Created', 'Draft', 'On Hold', 'Processing'], true)) {
             $targetSnapshot['carrybee_consignment_id'] = null;
             $targetSnapshot['steadfast_consignment_id'] = null;
             $targetSnapshot['steadfast_invoice'] = null;
@@ -14298,11 +14320,11 @@ SQL;
             }
 
             // If reverting before Picked, remove picked key
-            if (in_array($targetStatus, ['Created', 'On Hold', 'Processing', 'Courier assigned'], true)) {
+            if (in_array($targetStatus, ['Created', 'Draft', 'On Hold', 'Processing', 'Courier assigned'], true)) {
                 // Reverting to On Hold, Processing, or Courier assigned – remove picked
                 $keysToRemove[] = 'picked';
             }
-            if (in_array($targetStatus, ['Created', 'On Hold'], true)) {
+            if (in_array($targetStatus, ['Created', 'Draft', 'On Hold'], true)) {
                 // Reverting to On Hold – remove processing
                 $keysToRemove[] = 'processing';
             }
@@ -14327,7 +14349,7 @@ SQL;
                 'status' => $targetStatus,
                 'history' => $this->jsonEncode($history),
             ];
-            if (in_array($targetStatus, ['Created', 'On Hold', 'Processing'], true)) {
+            if (in_array($targetStatus, ['Created', 'Draft', 'On Hold', 'Processing'], true)) {
                 $payload['carrybee_consignment_id'] = null;
                 $payload['steadfast_consignment_id'] = null;
                 $payload['steadfast_invoice'] = null;

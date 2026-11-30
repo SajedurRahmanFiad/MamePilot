@@ -67,7 +67,7 @@ After saving, MamePilot automatically creates a **Webhook URL** and **Webhook Se
 
    | Setting | What it means | Recommended value |
    |---------|---------------|-------------------|
-   | **Trigger Status** | Which orders get auto-called. When an order is set to this status, MamePilot will queue a call. | "On Hold" (default) |
+   | **Trigger Status** | Which orders get auto-called. When an order is set to this status, MamePilot will queue a call. | "Draft" (default) |
    | **Delay (minutes)** | How long to wait after the order is created before making the call. This gives you time to review the order first. | 5 minutes |
 
 4. Click **Save**.
@@ -152,7 +152,7 @@ If you get a 404 error, your server might be blocking access to the `webhook-sur
 ## Step 5: Test it
 
 1. Create a test order in MamePilot.
-2. Set the order status to your trigger status (e.g., "On Hold").
+2. Set the order status to your trigger status (e.g., "Draft").
 3. Wait for the delay period you configured (e.g., 5 minutes).
 4. Check the **Auto Calling** page in MamePilot — you should see the call in the history.
 5. Check if the customer's phone rings.
@@ -248,7 +248,7 @@ Common errors:
 
 **Cause**: The order's status doesn't match the trigger status.
 
-**Fix**: Check your trigger status in Settings → Voice Survey. Only orders with that exact status will be called. For example, if your trigger is "On Hold", orders with "Processing" status won't be called.
+**Fix**: Check your trigger status in Settings → Voice Survey. Only orders with that exact status will be called. For example, if your trigger is "Draft", orders with "Processing" status won't be called.
 
 ---
 

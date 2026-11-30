@@ -2,13 +2,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { db } from '../db';
 import { useCompanySettings, useOrder } from '../src/hooks/useQueries';
+import { useInvoiceSettings } from '../src/hooks/useQueries';
+import { useCapabilities } from '../src/hooks/useCapabilities';
 import { getOrderCompanyPage } from '../src/utils/companyPages';
 import { formatDate } from '../utils';
 
 const PrintCollage: React.FC = () => {
   const { id } = useParams();
+  const { settings: capabilitySettings } = useCapabilities();
   const { data: order } = useOrder(id || '');
   const { data: companySettings, isPending: companySettingsLoading } = useCompanySettings();
+  const { data: invoiceSettings, isPending: invoiceSettingsLoading } = useInvoiceSettings();
+  const collageEnabled = capabilitySettings?.businessMode === 'sofa_cover'
+    || (capabilitySettings?.businessMode === 'general_retail' && Boolean(invoiceSettings?.enableOrderCollages));
   const images = (order?.collageUrls || []).filter(Boolean);
   const [loadedImages, setLoadedImages] = useState(0);
   const [printDate] = useState(() => formatDate(new Date()));
@@ -16,13 +22,15 @@ const PrintCollage: React.FC = () => {
   const assignedCompany = getOrderCompanyPage(order, companySettings || db.settings.company);
 
   useEffect(() => {
-    if (!order || companySettingsLoading || images.length === 0 || loadedImages < images.length || printed.current) return;
+    if (!collageEnabled || !order || companySettingsLoading || invoiceSettingsLoading || images.length === 0 || loadedImages < images.length || printed.current) return;
     printed.current = true;
     const timer = window.setTimeout(() => window.print(), 150);
     return () => window.clearTimeout(timer);
-  }, [companySettingsLoading, images.length, loadedImages, order]);
+  }, [collageEnabled, companySettingsLoading, images.length, invoiceSettingsLoading, loadedImages, order]);
 
   const finishImageLoad = () => setLoadedImages((count) => count + 1);
+
+  if (!collageEnabled) return <div className="p-6 text-sm font-semibold text-gray-600">Collage printing is not enabled for this business.</div>;
 
   return (
     <main className="collage-print-document">

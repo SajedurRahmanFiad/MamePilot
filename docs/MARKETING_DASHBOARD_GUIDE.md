@@ -102,7 +102,7 @@ These appear only when something needs your attention:
 
 ### 8. Pipeline
 
-**What it is:** How many ad-attributed orders are currently "in progress" — placed but not yet delivered or failed. This includes orders that are: On Hold, Processing, Assigned to courier, Picked up, or Exchange pending.
+**What it is:** How many ad-attributed orders are currently "in progress" — placed but not yet delivered or failed. This includes orders that are: Draft, On Hold, Processing, Assigned to courier, Picked up, or Exchange pending.
 
 **"Worth ৳X open" subtitle:** The total value of those pipeline orders.
 
@@ -189,7 +189,7 @@ These appear only when something needs your attention:
 **What it shows:** A snapshot of where all your ad-attributed orders are right now:
 
 - **Placed:** Total orders from ads (all statuses).
-- **In pipeline:** Orders currently being processed or shipped (On Hold, Processing, Courier assigned, Picked, Exchange pending).
+- **In pipeline:** Orders currently being processed or shipped (Draft, On Hold, Processing, Courier assigned, Picked, Exchange pending).
 - **Delivered:** Orders successfully completed.
 - **Returned:** Orders that were returned by customers.
 - **Cancelled:** Orders that were cancelled.
@@ -211,7 +211,7 @@ Each stage shows both a **count** (number of orders) and a **value** (total ৳ 
 **What it shows:** The last 10 orders that came from ads, with:
 
 - **Order number** — clickable, takes you to the order detail page.
-- **Status** — where the order is right now (On Hold, Processing, Delivered, etc.).
+- **Status** — where the order is right now (Draft, On Hold, Processing, Delivered, etc.).
 - **Campaign / Ad** — which Meta campaign and ad generated this order.
 - **Total** — order value in ৳.
 

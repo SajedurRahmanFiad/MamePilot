@@ -456,7 +456,7 @@ export default function Pos() {
       }
       await clearCart();
       pendingQuery.refetch();
-      if (order.status === 'On Hold') {
+      if (order.status === 'Draft' || order.status === 'On Hold') {
         toast.info(`Order ${order.orderNumber} placed on hold.`);
       } else {
         setReceipt(order);

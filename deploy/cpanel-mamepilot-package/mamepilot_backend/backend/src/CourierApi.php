@@ -1008,7 +1008,7 @@ final class CourierApi extends BaseService
                 WHERE deleted_at IS NULL
                   AND carrybee_consignment_id IS NOT NULL
                   AND carrybee_consignment_id <> ''
-                  AND status IN ('On Hold', 'Processing', 'Courier assigned', 'Picked')";
+                  AND status IN ('Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked')";
         $bindings = [];
         if (!empty($params['orderId'])) {
             $sql .= ' AND id = :id';
@@ -1544,7 +1544,7 @@ final class CourierApi extends BaseService
              WHERE deleted_at IS NULL
                AND paperfly_tracking_number IS NOT NULL
                AND paperfly_tracking_number <> ''
-               AND status IN ('On Hold', 'Processing', 'Courier assigned', 'Picked')
+               AND status IN ('Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked')
                ORDER BY created_at ASC
                LIMIT {$limit} OFFSET {$offset}"
         );
@@ -1644,7 +1644,7 @@ final class CourierApi extends BaseService
              WHERE deleted_at IS NULL
                AND steadfast_consignment_id IS NOT NULL
                AND steadfast_consignment_id <> ''
-               AND status IN ('On Hold', 'Processing', 'Courier assigned', 'Picked')
+               AND status IN ('Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked')
                ORDER BY created_at ASC
                LIMIT {$limit} OFFSET {$offset}"
         );
@@ -2439,7 +2439,7 @@ final class CourierApi extends BaseService
              WHERE deleted_at IS NULL
                AND pathao_consignment_id IS NOT NULL
                AND pathao_consignment_id <> ''
-               AND status IN ('On Hold', 'Processing', 'Courier assigned', 'Picked')
+               AND status IN ('Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked')
                ORDER BY created_at ASC
                LIMIT {$limit} OFFSET {$offset}"
         );

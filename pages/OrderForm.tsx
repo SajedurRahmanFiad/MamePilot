@@ -7,7 +7,7 @@ import { Button, CustomerCreateModal, NumericInput, DuplicateOrderModal } from '
 import { theme } from '../theme';
 import { useCapabilities } from '../src/hooks/useCapabilities';
 import { getBusinessTerminology, isSofaCoverOrderStatusEditable } from '../src/utils/businessMode';
-import { useCompanySettings, useCustomer, useMetaAdOptions, useOrder, useOrderSettings, useOrdersByCustomerId, useSystemDefaults, useBeSmartSettings, useUnits } from '../src/hooks/useQueries';
+import { useCompanySettings, useCustomer, useMetaAdOptions, useOrder, useOrderSettings, useInvoiceSettings, useOrdersByCustomerId, useSystemDefaults, useBeSmartSettings, useUnits } from '../src/hooks/useQueries';
 import { useQueryClient, useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { fetchProductsSearchPage, fetchProductById, fetchCustomersPage, getNextOrderNumber, getErrorMessage, lookupCustomerBySmartInput } from '../src/services/supabaseQueries';
 import { useLocation } from 'react-router-dom';
@@ -221,6 +221,8 @@ const OrderForm: React.FC = () => {
   const terminology = getBusinessTerminology(capabilitySettings?.businessMode);
   const isVaccineCenter = capabilitySettings?.businessMode === 'vaccine_center';
   const isSofaCover = capabilitySettings?.businessMode === 'sofa_cover';
+  const { data: invoiceSettings } = useInvoiceSettings();
+  const showOrderCollages = isSofaCover || (capabilitySettings?.businessMode === 'general_retail' && Boolean(invoiceSettings?.enableOrderCollages));
   const hasBeSmart = Boolean(capabilities.be_smart);
   const { data: beSmartSettings, isPending: smartSettingsLoading } = useBeSmartSettings(hasBeSmart);
   const smartCustomerSelection = !isEdit && hasBeSmart && Boolean(beSmartSettings?.smartOrderCustomerSelection);
@@ -460,12 +462,12 @@ const OrderForm: React.FC = () => {
       if (isEdit) {
           const allowedByStatus = isSofaCover
             ? isSofaCoverOrderStatusEditable(existingOrderData.status)
-            : [OrderStatus.ON_HOLD, OrderStatus.PROCESSING, OrderStatus.EXCHANGE_PROCESSING].includes(existingOrderData.status)
+            : [OrderStatus.DRAFT, OrderStatus.ON_HOLD, OrderStatus.PROCESSING, OrderStatus.EXCHANGE_PROCESSING].includes(existingOrderData.status)
               || (existingOrderData.status === OrderStatus.PICKED && isAdminAccessUser);
           if (!allowedByStatus) {
             toast.warning(isSofaCover
               ? 'Delivered, returned, cancelled, partially delivered, or exchanged orders cannot be edited.'
-              : 'Orders can only be edited while On Hold or Processing, while an exchange is processing, or by an admin after an ordinary pickup.');
+              : 'Orders can only be edited while Draft, On Hold, or Processing, while an exchange is processing, or by an admin after an ordinary pickup.');
             navigate('/orders');
             return;
           }
@@ -631,7 +633,7 @@ const OrderForm: React.FC = () => {
     const stockCheck = isBatch ? (product.population ?? 0) : (product.stock ?? 0);
 
     if (stockCheck <= 0) {
-      toast.warning(`"${product.name}" is out of stock — will be created On Hold.`);
+      toast.warning(`"${product.name}" is out of stock — will be created as a Draft.`);
     }
 
     // Apply dynamic pricing for initial quantity of 1 (only for products, not batches)
@@ -1029,7 +1031,7 @@ const OrderForm: React.FC = () => {
         sourceAd: sourceAdId || null,
         pageSnapshot: buildOrderPageSnapshot(selectedPage),
         createdBy: '', // Will be auto-set by server
-        status: isEdit && existingOrderData ? existingOrderData.status : OrderStatus.ON_HOLD,
+        status: isEdit && existingOrderData ? existingOrderData.status : OrderStatus.DRAFT,
         items,
         subtotal,
         discount: parsedDiscount,
@@ -1097,7 +1099,7 @@ const OrderForm: React.FC = () => {
         sourceAd: pendingOrderData.sourceAdId || null,
         pageSnapshot: buildOrderPageSnapshot(pendingOrderData.selectedPage),
         createdBy: '', // Will be auto-set by server
-        status: OrderStatus.ON_HOLD,
+        status: OrderStatus.DRAFT,
         items: pendingOrderData.items,
         subtotal: pendingOrderData.subtotal,
         discount: pendingOrderData.discount,
@@ -1900,10 +1902,10 @@ const OrderForm: React.FC = () => {
           )}
         </div>}
 
-        {isSofaCover && (
-          <section className="mt-6 space-y-3" aria-label="Required order collage">
+        {showOrderCollages && (
+          <section className="mt-6 space-y-3" aria-label={isSofaCover ? 'Required order collage' : 'Order collage'}>
             <div>
-              <h3 className="ml-1 text-[10px] font-black uppercase tracking-widest text-gray-400">Order Collage <span className="text-red-500">*</span></h3>
+              <h3 className="ml-1 text-[10px] font-black uppercase tracking-widest text-gray-400">Order Collage {isSofaCover && <span className="text-red-500">*</span>}</h3>
             </div>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
               {savedCollageUrls.map((url, index) => (

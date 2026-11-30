@@ -721,7 +721,7 @@ final class AgentToolRegistry
         if ($action === 'updateOrder') return $strictObject([
             'id' => ['type' => 'string', 'minLength' => 1],
             'updates' => ['type' => 'object', 'properties' => [
-                'status' => ['type' => 'string', 'enum' => ['On Hold', 'Processing', 'Courier assigned', 'Picked', 'Completed', 'Exchange processing', 'Exchange picked', 'Exchange delivered', 'Exchange returned', 'Exchange cancelled', 'Returned', 'Cancelled']],
+                'status' => ['type' => 'string', 'enum' => ['Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked', 'Completed', 'Exchange processing', 'Exchange picked', 'Exchange delivered', 'Exchange returned', 'Exchange cancelled', 'Returned', 'Cancelled']],
                 'customerId' => ['type' => 'string'], 'orderDate' => ['type' => 'string'], 'orderNumber' => ['type' => 'string'],
                 'items' => ['type' => 'array', 'minItems' => 1, 'items' => $this->documentItemSchema()],
                 'subtotal' => ['type' => 'number'], 'discount' => ['type' => 'number'], 'shipping' => ['type' => 'number'],
@@ -915,7 +915,7 @@ final class AgentToolRegistry
         ], ['entityType', 'id']);
         if ($action === 'revertOrderStatus') return $strictObject([
             'orderId' => ['type' => 'string', 'minLength' => 1],
-            'targetStatus' => ['type' => 'string', 'enum' => ['On Hold', 'Processing', 'Courier assigned', 'Picked', 'Completed', 'Exchange processing', 'Exchange picked', 'Exchange delivered', 'Exchange returned', 'Exchange cancelled', 'Returned', 'Cancelled']],
+            'targetStatus' => ['type' => 'string', 'enum' => ['Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked', 'Completed', 'Exchange processing', 'Exchange picked', 'Exchange delivered', 'Exchange returned', 'Exchange cancelled', 'Returned', 'Cancelled']],
         ], ['orderId', 'targetStatus']);
         if (preg_match('/(ById|delete|restore|complete|return|submit|trigger|retry|cancel|mark|review|reaction|read)/i', $action) === 1) {
             return $strictObject(['id' => ['type' => 'string'], 'orderId' => ['type' => 'string'], 'customerId' => ['type' => 'string'], 'conversationId' => ['type' => 'string']], []);
@@ -928,7 +928,7 @@ final class AgentToolRegistry
     {
         $dateKey = $partyKey === 'customerId' ? 'orderDate' : 'billDate';
         $allowedStatuses = $partyKey === 'customerId'
-            ? ['On Hold', 'Processing']
+            ? ['Draft', 'On Hold', 'Processing']
             : ['On Hold', 'Processing'];
         $properties = [
             $partyKey => ['description' => 'Existing record id or a dependency reference to an earlier action result.'],
@@ -1029,7 +1029,7 @@ final class AgentToolRegistry
             if ($productId === '') continue;
             $product = $this->database->fetchOne('SELECT id, name, stock FROM products WHERE id = :id AND deleted_at IS NULL LIMIT 1', [':id' => $productId]);
             if ($product === null) throw new RuntimeException('A selected product no longer exists.');
-            if ($checkStock && (float) ($product['stock'] ?? 0) < $quantity && in_array((string) ($arguments['status'] ?? 'On Hold'), ['Processing', 'Courier assigned', 'Picked', 'Completed'], true)) {
+            if ($checkStock && (float) ($product['stock'] ?? 0) < $quantity && in_array((string) ($arguments['status'] ?? 'Draft'), ['Processing', 'Courier assigned', 'Picked', 'Completed'], true)) {
                 throw new RuntimeException('There is not enough stock for ' . (string) ($product['name'] ?? 'a selected product') . '.');
             }
         }
