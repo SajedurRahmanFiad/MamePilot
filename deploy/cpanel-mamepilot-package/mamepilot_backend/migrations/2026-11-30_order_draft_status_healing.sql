@@ -2,7 +2,16 @@
 -- distinct persisted labels for the same initial workflow position.
 UPDATE orders
 SET status = 'Draft'
-WHERE status IN ('On Hold', 'Created');
+WHERE status = 'Created'
+   OR (
+      status = 'On Hold'
+      AND CASE
+        WHEN JSON_VALID(history) = 1 THEN
+          JSON_EXTRACT(history, '$.onHold') IS NULL
+          OR TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(history, '$.onHold')), '')) = ''
+        ELSE TRUE
+      END
+   );
 
 -- Keep the prior initial-status trigger aligned with the renamed status so
 -- existing voice-survey settings continue to run for newly created orders.

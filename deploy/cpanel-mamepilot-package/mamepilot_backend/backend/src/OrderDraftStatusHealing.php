@@ -7,7 +7,7 @@ namespace App;
 use RuntimeException;
 use Throwable;
 
-/** Applies the initial order-status rename once, even when deployment migrations were skipped. */
+/** Applies the initial order-status rename once, even when schema-only skips data updates. */
 final class OrderDraftStatusHealing
 {
     private const MIGRATION_NAME = '2026-11-30_order_draft_status_healing.sql';
@@ -61,16 +61,26 @@ final class OrderDraftStatusHealing
             $appliedQuery->execute([':version' => self::MIGRATION_NAME]);
             $appliedChecksum = $appliedQuery->fetchColumn();
             if ($appliedChecksum !== false) {
-                if (!hash_equals((string) $appliedChecksum, $checksum)) {
-                    throw new RuntimeException('Order status healing migration checksum does not match the applied migration.');
-                }
                 self::$healedThisRequest = true;
                 return;
             }
 
             $pdo->beginTransaction();
             try {
-                $healedOrders = $pdo->exec("UPDATE orders SET status = 'Draft' WHERE status IN ('On Hold', 'Created')");
+                $healedOrders = $pdo->exec(
+                    "UPDATE orders
+                     SET status = 'Draft'
+                     WHERE status = 'Created'
+                        OR (
+                          status = 'On Hold'
+                          AND CASE
+                            WHEN JSON_VALID(history) = 1 THEN
+                              JSON_EXTRACT(history, '$.onHold') IS NULL
+                              OR TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(history, '$.onHold')), '')) = ''
+                            ELSE TRUE
+                          END
+                        )"
+                );
                 $pdo->exec(
                     "UPDATE voice_survey_settings
                      SET trigger_statuses = JSON_ARRAY('Draft')

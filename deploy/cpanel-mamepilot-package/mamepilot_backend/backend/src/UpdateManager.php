@@ -123,6 +123,7 @@ final class UpdateManager
             } else {
                 $databaseResult = ['message' => 'Database update step skipped.'];
             }
+            OrderDraftStatusHealing::run($this->database, $this->config);
             $autoCallSchedule = (new AutoCallScheduler($this->config))->ensureInstalled();
             $courierStatusSchedule = (new CourierStatusScheduler($this->config))->ensureInstalled();
             $updateSchedule = (new UpdateScheduler($this->config))->ensureInstalled();
@@ -204,6 +205,7 @@ final class UpdateManager
             } else {
                 $databaseResult = ['message' => 'Schema update skipped by UPDATE_RUN_SCHEMA=0.'];
             }
+            OrderDraftStatusHealing::run($this->database, $this->config);
             $autoCallSchedule = (new AutoCallScheduler($this->config))->ensureInstalled();
             $courierStatusSchedule = (new CourierStatusScheduler($this->config))->ensureInstalled();
             $updateSchedule = (new UpdateScheduler($this->config))->ensureInstalled();
@@ -323,6 +325,11 @@ final class UpdateManager
             throw new RuntimeException("Failed to create backend root: {$backendRoot}");
         }
         $this->copyDirectory($backendSource, $backendRoot . DIRECTORY_SEPARATOR . 'backend', ['.env', '.env.local']);
+        $migrationSource = $gitRoot . DIRECTORY_SEPARATOR . 'migrations';
+        if (!is_dir($migrationSource)) {
+            throw new RuntimeException("Migration directory not found: {$migrationSource}");
+        }
+        $this->copyDirectory($migrationSource, $backendRoot . DIRECTORY_SEPARATOR . 'migrations', []);
         $this->copyFile($gitRoot . DIRECTORY_SEPARATOR . '.env.example', $backendRoot . DIRECTORY_SEPARATOR . '.env.example');
         $this->copyFile($gitRoot . DIRECTORY_SEPARATOR . 'VERSION', $backendRoot . DIRECTORY_SEPARATOR . 'VERSION');
     }
