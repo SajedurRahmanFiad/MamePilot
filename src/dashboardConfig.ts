@@ -49,7 +49,8 @@ export const DASHBOARD_KPI_DEFINITIONS: DashboardItemDefinition[] = [
   { key: 'admin.otherExpenses', label: 'Other Expenses', description: 'Non-purchase expenses for the selected date range.', scope: 'admin', defaultFor: ['admin'], requiredCapabilities: ['banking'] },
   { key: 'admin.totalProfit', label: 'Total Profit', description: 'Sales minus purchases and other expenses.', scope: 'admin', defaultFor: ['admin'], requiredCapabilities: ['purchases', 'banking'] },
   { key: 'admin.totalOrders', label: 'Total Orders', description: 'All orders and their total value.', scope: 'admin', defaultFor: ['admin'] },
-  { key: 'admin.onHoldOrders', label: 'On Hold Orders', description: 'Orders currently on hold.', scope: 'admin', defaultFor: ['admin'] },
+  { key: 'admin.draftOrders', label: 'Draft Orders', description: 'Orders waiting as drafts.', scope: 'admin', defaultFor: ['admin'] },
+  { key: 'admin.onHoldOrders', label: 'On Hold Orders', description: 'Orders deliberately placed on hold.', scope: 'admin', defaultFor: [] },
   { key: 'admin.processingOrders', label: 'Processing Orders', description: 'Orders currently being processed.', scope: 'admin', defaultFor: ['admin'] },
   { key: 'admin.courierAssignedOrders', label: 'Courier Assigned Orders', description: 'Orders currently assigned to a courier.', scope: 'admin', defaultFor: [] },
   { key: 'admin.pickedOrders', label: 'Picked Orders', description: 'Orders picked by a courier.', scope: 'admin', defaultFor: ['admin'] },
@@ -149,7 +150,17 @@ export const normalizeDashboardConfiguration = (value: Partial<DashboardConfigur
         : String(value.name || '').trim(),
     isSystem: Boolean(systemKey),
     systemKey,
-    kpiCards: normalizeItemSettings(value.kpiCards, DASHBOARD_KPI_DEFINITIONS, systemKey),
+    kpiCards: normalizeItemSettings(
+      (() => {
+        const rawKpis = value.kpiCards || [];
+        const hasDraftKpi = rawKpis.some((item) => item?.key === 'admin.draftOrders');
+        return !hasDraftKpi
+          ? rawKpis.map((item) => item?.key === 'admin.onHoldOrders' ? { ...item, key: 'admin.draftOrders' } : item)
+          : rawKpis;
+      })(),
+      DASHBOARD_KPI_DEFINITIONS,
+      systemKey,
+    ),
     widgets: normalizeItemSettings(value.widgets, DASHBOARD_WIDGET_DEFINITIONS, systemKey),
     orderKpiTimeBasis: normalizeOrderKpiTimeBasis(value.orderKpiTimeBasis),
     createdAt: value.createdAt ?? null,

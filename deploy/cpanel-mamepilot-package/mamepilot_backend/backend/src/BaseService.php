@@ -27,6 +27,7 @@ abstract class BaseService
         'admin.otherExpenses' => 'admin',
         'admin.totalProfit' => 'admin',
         'admin.totalOrders' => 'admin',
+        'admin.draftOrders' => 'admin',
         'admin.onHoldOrders' => 'admin',
         'admin.processingOrders' => 'admin',
         'admin.courierAssignedOrders' => 'admin',
@@ -70,7 +71,7 @@ abstract class BaseService
         'admin.otherExpenses',
         'admin.totalProfit',
         'admin.totalOrders',
-        'admin.onHoldOrders',
+        'admin.draftOrders',
         'admin.processingOrders',
         'admin.pickedOrders',
         'admin.deliveredOrders',
@@ -2165,6 +2166,23 @@ abstract class BaseService
     protected function normalizeDashboardItems($value, array $registry, ?string $systemKey = null): array
     {
         $raw = is_array($value) ? $value : $this->jsonDecodeList($value);
+        if ($registry === self::DASHBOARD_KPI_SCOPES) {
+            $hasDraftKpi = false;
+            foreach ($raw as $item) {
+                if (is_array($item) && trim((string) ($item['key'] ?? '')) === 'admin.draftOrders') {
+                    $hasDraftKpi = true;
+                    break;
+                }
+            }
+            if (!$hasDraftKpi) {
+                foreach ($raw as &$item) {
+                    if (is_array($item) && trim((string) ($item['key'] ?? '')) === 'admin.onHoldOrders') {
+                        $item['key'] = 'admin.draftOrders';
+                    }
+                }
+                unset($item);
+            }
+        }
         $normalized = [];
         $seen = [];
         foreach ($raw as $item) {
