@@ -161,6 +161,7 @@ const OrderDetails: React.FC = () => {
   const { data: companySettings } = useCompanySettings();
   const { data: invoiceSettings } = useInvoiceSettings();
   const showOrderCollages = isSofaCover || Boolean(invoiceSettings?.enableOrderCollages);
+  const canPrintOrderCollages = isSofaCover || (capabilitySettings?.businessMode === 'general_retail' && Boolean(invoiceSettings?.enableOrderCollages));
   const collageImages = (order?.collageUrls || []).filter(Boolean);
   const weightUnit = companySettings?.weightUnit || 'kg';
   const heightUnit = companySettings?.heightUnit || 'cm';
@@ -2423,9 +2424,11 @@ const OrderDetails: React.FC = () => {
                         <button onClick={() => { openCollageViewer(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
                           View Collage
                         </button>
-                        <button onClick={() => { openPrintCollagePage(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
-                          {ICONS.Print} Print Collage
-                        </button>
+                        {canPrintOrderCollages && (
+                          <button onClick={() => { openPrintCollagePage(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
+                            {ICONS.Print} Print Collage
+                          </button>
+                        )}
                       </>
                     )}
                     <div className="md:hidden border-t my-1"></div>
