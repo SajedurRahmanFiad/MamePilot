@@ -35,7 +35,7 @@ import {
 } from '../utils';
 import { getOrderCompanyPage } from '../src/utils/companyPages';
 import { fetchDeliveryPersonsPage, fetchProductById } from '../src/services/supabaseQueries';
-import { CalendarDays, ReceiptText, UserRound, VenusAndMars, Weight, Ruler, Droplets, MapPin, Phone } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ReceiptText, UserRound, VenusAndMars, Weight, Ruler, Droplets, MapPin, Phone } from 'lucide-react';
 import { InvoiceContactIcon } from '../components/InvoiceContactIcon';
 import { InvoiceLayout } from '../components';
 
@@ -160,7 +160,8 @@ const OrderDetails: React.FC = () => {
   const fabricConsumptionRows = readyFabricRows.filter(({ item }) => item.fabricStockUsed != null);
   const { data: companySettings } = useCompanySettings();
   const { data: invoiceSettings } = useInvoiceSettings();
-  const showOrderCollages = isSofaCover || (capabilitySettings?.businessMode === 'general_retail' && Boolean(invoiceSettings?.enableOrderCollages));
+  const showOrderCollages = isSofaCover || Boolean(invoiceSettings?.enableOrderCollages);
+  const collageImages = (order?.collageUrls || []).filter(Boolean);
   const weightUnit = companySettings?.weightUnit || 'kg';
   const heightUnit = companySettings?.heightUnit || 'cm';
   const weightLabel = weightUnit === 'pound' ? 'lb' : weightUnit === 'gram' ? 'g' : 'kg';
@@ -245,6 +246,8 @@ const OrderDetails: React.FC = () => {
   const [showSurveyIndicatorTooltip, setShowSurveyIndicatorTooltip] = useState(false);
   const [completionForm, setCompletionForm] = useState<OrderCompletionFormState>(createCompletionForm());
   const [isActionOpen, setIsActionOpen] = useState(false);
+  const [isCollageViewerOpen, setIsCollageViewerOpen] = useState(false);
+  const [activeCollageIndex, setActiveCollageIndex] = useState(0);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showRefundModal, setShowRefundModal] = useState(false);
   const [showStatusTransitionModal, setShowStatusTransitionModal] = useState(false);
@@ -2258,6 +2261,11 @@ const OrderDetails: React.FC = () => {
     navigate(printCollagePath);
   };
 
+  const openCollageViewer = () => {
+    setActiveCollageIndex(0);
+    setIsCollageViewerOpen(true);
+  };
+
   const customerTrust = (() => {
     if (isAutomaticFraudCheckPending) {
       return { label: 'Trust scan in motion', message: 'Checking if the customer is fraud...', className: 'bg-sky-100 text-sky-700 border-sky-200' };
@@ -2410,10 +2418,15 @@ const OrderDetails: React.FC = () => {
                     <button onClick={() => { handlePrintOrder(id!, navigate); setIsActionOpen(false); }} className="md:hidden w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
                       {ICONS.Print} Print
                     </button>
-                    {showOrderCollages && order.collageUrls?.some(Boolean) && (
-                      <button onClick={() => { openPrintCollagePage(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
-                        {ICONS.Print} Print Collage
-                      </button>
+                    {showOrderCollages && collageImages.length > 0 && (
+                      <>
+                        <button onClick={() => { openCollageViewer(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
+                          View Collage
+                        </button>
+                        <button onClick={() => { openPrintCollagePage(); setIsActionOpen(false); }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
+                          {ICONS.Print} Print Collage
+                        </button>
+                      </>
                     )}
                     <div className="md:hidden border-t my-1"></div>
                     {canEditCurrentOrder && (
@@ -3434,6 +3447,42 @@ const OrderDetails: React.FC = () => {
               className="w-full resize-y rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm font-normal outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
             />
           </label>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={isCollageViewerOpen && collageImages.length > 0}
+        onClose={() => setIsCollageViewerOpen(false)}
+        title={`Collage ${activeCollageIndex + 1} of ${collageImages.length}`}
+        containerClassName="!w-fit !max-w-[calc(100vw-2rem)] !overflow-hidden"
+        contentClassName="!max-h-none !overflow-hidden !p-3"
+      >
+        <div className="relative flex items-center justify-center">
+          <img
+            src={collageImages[activeCollageIndex]}
+            alt={`Order collage ${activeCollageIndex + 1}`}
+            className="block h-auto w-auto max-h-[72vh] max-w-[85vw] object-contain"
+          />
+          {collageImages.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous collage"
+                onClick={() => setActiveCollageIndex((index) => (index - 1 + collageImages.length) % collageImages.length)}
+                className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white shadow-lg transition hover:bg-black/80"
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <button
+                type="button"
+                aria-label="Next collage"
+                onClick={() => setActiveCollageIndex((index) => (index + 1) % collageImages.length)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white shadow-lg transition hover:bg-black/80"
+              >
+                <ChevronRight size={22} />
+              </button>
+            </>
+          )}
         </div>
       </Modal>
 
