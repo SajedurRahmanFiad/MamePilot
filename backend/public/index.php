@@ -12,6 +12,7 @@ use App\CourierApi;
 use App\CourierStatusRequestScheduler;
 use App\Database;
 use App\DataManagementApi;
+use App\DeveloperUpdateApi;
 use App\ExternalDataApi;
 use App\FeatureAccess;
 use App\GitUpdateDispatcher;
@@ -118,6 +119,17 @@ try {
     if ($action === 'triggerGitUpdate') {
         $auth->requireUser();
         Http::ok((new GitUpdateDispatcher($config))->dispatch());
+        exit;
+    }
+
+    if ($action === 'getDeveloperUpdateSettings' || $action === 'setDeveloperAutoUpdate' || $action === 'runDeveloperUpdate') {
+        $updateApi = new DeveloperUpdateApi($config, $auth, dirname(__DIR__, 2));
+        $result = match ($action) {
+            'getDeveloperUpdateSettings' => $updateApi->fetchSettings(),
+            'setDeveloperAutoUpdate' => $updateApi->setAutoUpdate($payload),
+            'runDeveloperUpdate' => $updateApi->runManualUpdate(),
+        };
+        Http::ok($result);
         exit;
     }
 

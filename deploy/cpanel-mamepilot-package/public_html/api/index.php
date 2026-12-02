@@ -9,6 +9,7 @@ use App\BusinessGrowthApi;
 use App\Config;
 use App\CourierApi;
 use App\DataManagementApi;
+use App\DeveloperUpdateApi;
 use App\Database;
 use App\ExternalDataApi;
 use App\FeatureAccess;
@@ -138,6 +139,17 @@ try {
     if ($action === 'triggerGitUpdate') {
         $auth->requireUser();
         Http::ok((new GitUpdateDispatcher($config))->dispatch());
+        exit;
+    }
+
+    if ($action === 'getDeveloperUpdateSettings' || $action === 'setDeveloperAutoUpdate' || $action === 'runDeveloperUpdate') {
+        $updateApi = new DeveloperUpdateApi($config, $auth, $appRoot);
+        $result = match ($action) {
+            'getDeveloperUpdateSettings' => $updateApi->fetchSettings(),
+            'setDeveloperAutoUpdate' => $updateApi->setAutoUpdate($payload),
+            'runDeveloperUpdate' => $updateApi->runManualUpdate(),
+        };
+        Http::ok($result);
         exit;
     }
 

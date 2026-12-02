@@ -18,9 +18,9 @@ final class UpdateManager
         $this->database = $database;
     }
 
-    public function check(): array
+    public function check(bool $manual = false): array
     {
-        $this->assertEnabled();
+        $this->assertEnabled($manual);
         $localVersion = AppVersion::current($this->projectRoot());
         $method = $this->updateMethod();
 
@@ -46,10 +46,10 @@ final class UpdateManager
         ];
     }
 
-    public function update(bool $force = false): array
+    public function update(bool $force = false, bool $manual = false): array
     {
-        $this->assertEnabled();
-        $check = $this->check();
+        $this->assertEnabled($manual);
+        $check = $this->check($manual);
         (new AuditLog($this->config))->append('update.check', $check);
         $this->cleanupStaleTemporaryDirectories();
         if (!$force && !$check['updateAvailable']) {
@@ -477,9 +477,9 @@ final class UpdateManager
         return $normalized;
     }
 
-    private function assertEnabled(): void
+    private function assertEnabled(bool $manual = false): void
     {
-        if (!$this->boolConfig('UPDATE_ENABLED', false)) {
+        if (!$manual && !$this->boolConfig('UPDATE_ENABLED', false)) {
             throw new RuntimeException('Automatic updates are disabled. Set UPDATE_ENABLED=1 in .env to enable them.');
         }
     }

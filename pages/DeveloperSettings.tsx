@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Copy, KeyRound, Trash2 } from 'lucide-react';
+import { Copy, KeyRound, RefreshCw, Trash2 } from 'lucide-react';
 import { Button, LoadingOverlay } from '../components';
-import { apiRest } from '../src/services/apiClient';
+import { apiAction, apiRest } from '../src/services/apiClient';
 import { useAuth } from '../src/contexts/AuthProvider';
 import { useToastNotifications } from '../src/contexts/ToastContext';
 import { useCapabilitySettings, useCourierSettings, useDeployments, useMaintenanceStatus, usePaymentGatewaySettings, useAgentSettings, useBusinessGrowthSettings, useEmailSettings, useVoiceSurveyIntegrationSettings, useSmsSettings } from '../src/hooks/useQueries';
@@ -13,7 +13,9 @@ import { compressImage, formatDateTime } from '../utils';
 import { DEFAULT_MAINTENANCE_CONTENT } from '../src/config/maintenance';
 import LlmSettingsPanel from '../components/LlmSettingsPanel';
 
-type TabId = 'license' | 'copyright' | 'payment-gateway' | 'fraud-checker' | 'maintenance' | 'llms' | 'agent' | 'business_growth' | 'email' | 'awajdigital' | 'sms-service' | 'api';
+type TabId = 'license' | 'copyright' | 'payment-gateway' | 'fraud-checker' | 'maintenance' | 'llms' | 'agent' | 'business_growth' | 'email' | 'awajdigital' | 'sms-service' | 'api' | 'update';
+type DeveloperUpdateSettings = { enabled: boolean; method: 'git' | 'package'; currentVersion: string };
+type ManualUpdateResult = { updated: boolean; method: string; localVersion: string | null; remoteVersion: string | null; schema: string | null; updatedAt: string };
 type ApiKeyScope =
   | 'orders.read' | 'customers.read' | 'transactions.read' | 'bills.read' | 'vendors.read' | 'accounts.read' | 'accounts.read_balance'
   | 'orders.create' | 'orders.update' | 'orders.delete'
@@ -173,9 +175,14 @@ const DeveloperSettings: React.FC = () => {
   const [createdApiKey, setCreatedApiKey] = useState<string | null>(null);
   const [creatingApiKey, setCreatingApiKey] = useState(false);
   const [revokingApiKeyId, setRevokingApiKeyId] = useState<string | null>(null);
+  const [developerUpdateSettings, setDeveloperUpdateSettings] = useState<DeveloperUpdateSettings | null>(null);
+  const [loadingUpdateSettings, setLoadingUpdateSettings] = useState(false);
+  const [savingAutoUpdate, setSavingAutoUpdate] = useState(false);
+  const [runningManualUpdate, setRunningManualUpdate] = useState(false);
+  const [manualUpdateResult, setManualUpdateResult] = useState<ManualUpdateResult | null>(null);
 
   const urlTab = searchParams.get('tab');
-  const tabIds: TabId[] = ['license', 'copyright', 'maintenance', 'payment-gateway', 'fraud-checker', 'llms', 'agent', 'business_growth', 'email', 'awajdigital', 'sms-service', 'api'];
+  const tabIds: TabId[] = ['license', 'copyright', 'maintenance', 'payment-gateway', 'fraud-checker', 'llms', 'agent', 'business_growth', 'email', 'awajdigital', 'sms-service', 'api', 'update'];
   const [activeTab, setActiveTab] = useState<TabId>(tabIds.includes(urlTab as TabId) ? (urlTab as TabId) : 'license');
   const [licenseForm, setLicenseForm] = useState({ licenseKey: '', licenseApiUrl: '', licenseOwnerToken: '' });
   const [gatewayForm, setGatewayForm] = useState<PaymentGatewaySettings>(emptyGateway);
@@ -272,6 +279,17 @@ const DeveloperSettings: React.FC = () => {
   }, [voiceSurveyIntegrationData]);
 
   useEffect(() => { if (smsSettingsData) setSmsForm(smsSettingsData); }, [smsSettingsData]);
+
+  useEffect(() => {
+    if (activeTab !== 'update' || user?.role !== 'Developer') return;
+    let isCurrent = true;
+    setLoadingUpdateSettings(true);
+    apiAction<DeveloperUpdateSettings>('getDeveloperUpdateSettings')
+      .then((settings) => { if (isCurrent) setDeveloperUpdateSettings(settings); })
+      .catch((error) => { if (isCurrent) toast.error(error instanceof Error ? error.message : 'Could not load update settings.'); })
+      .finally(() => { if (isCurrent) setLoadingUpdateSettings(false); });
+    return () => { isCurrent = false; };
+  }, [activeTab, user?.role, toast]);
 
   useEffect(() => {
     if (activeTab !== 'api' || user?.role !== 'Developer') return;
@@ -503,6 +521,35 @@ const DeveloperSettings: React.FC = () => {
     catch (error) { toast.update(toastId, error instanceof Error ? error.message : 'Could not save SMS service settings.', 'error'); }
   };
 
+  const saveAutoUpdate = async (enabled: boolean) => {
+    setSavingAutoUpdate(true);
+    try {
+      const settings = await apiAction<{ enabled: boolean }>('setDeveloperAutoUpdate', { enabled });
+      setDeveloperUpdateSettings((current) => current ? { ...current, enabled: settings.enabled } : current);
+      toast.success(`Automatic updates ${settings.enabled ? 'enabled' : 'disabled'}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save the automatic update setting.');
+    } finally {
+      setSavingAutoUpdate(false);
+    }
+  };
+
+  const runManualUpdate = async () => {
+    if (!window.confirm('Run an application update now? This may briefly interrupt the app while files and the database schema are updated.')) return;
+    setRunningManualUpdate(true);
+    setManualUpdateResult(null);
+    const toastId = toast.loading('Running application update...');
+    try {
+      const result = await apiAction<ManualUpdateResult>('runDeveloperUpdate');
+      setManualUpdateResult(result);
+      toast.update(toastId, result.updated ? `Updated to version ${result.remoteVersion || 'latest'}.` : 'The application is already up to date.', 'success');
+    } catch (error) {
+      toast.update(toastId, error instanceof Error ? error.message : 'The application update failed.', 'error');
+    } finally {
+      setRunningManualUpdate(false);
+    }
+  };
+
   const saveCopyrightSettings = async () => {
     const toastId = toast.loading('Saving copyright settings...');
     try {
@@ -597,12 +644,13 @@ const DeveloperSettings: React.FC = () => {
     { id: 'awajdigital', label: 'AwajDigital' },
     { id: 'sms-service', label: 'SMS Service' },
     { id: 'api', label: 'API' },
+    { id: 'update', label: 'Update' },
   ];
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       <LoadingOverlay
-        isLoading={loadingCapabilities || loadingCourierSettings || loadingGateway || loadingMaintenance || loadingAgent || loadingBusinessGrowth || loadingEmailSettings || loadingVoiceSurveyIntegration || loadingSmsSettings || updateGateway.isPending || updateCourierSettings.isPending || syncCapabilities.isPending || updateAgent.isPending || updateBusinessGrowth.isPending || updateEmail.isPending || updateVoiceSurveyIntegration.isPending || updateSms.isPending}
+        isLoading={loadingCapabilities || loadingCourierSettings || loadingGateway || loadingMaintenance || loadingAgent || loadingBusinessGrowth || loadingEmailSettings || loadingVoiceSurveyIntegration || loadingSmsSettings || (activeTab === 'update' && loadingUpdateSettings) || updateGateway.isPending || updateCourierSettings.isPending || syncCapabilities.isPending || updateAgent.isPending || updateBusinessGrowth.isPending || updateEmail.isPending || updateVoiceSurveyIntegration.isPending || updateSms.isPending}
         message="Loading developer settings..."
       />
 
@@ -1315,6 +1363,50 @@ const DeveloperSettings: React.FC = () => {
               <div><h3 className="text-xl font-black text-gray-900">SMS Service</h3><p className="mt-1 text-sm text-gray-500">Configure the sms.bd API used by the SMS page and automatic SMS confirmation.</p></div>
               <label className="block space-y-2"><span className="text-xs font-black uppercase tracking-widest text-gray-400">sms.bd API key</span><input type="text" className="w-full rounded-xl border border-gray-200 px-4 py-3" value={smsForm.apiKey} onChange={(event) => setSmsForm({ ...smsForm, apiKey: event.target.value })} placeholder="Enter your API key from sms.bd" /></label>
               <p className="text-sm text-gray-500">Balance is read from https://api.sms.net.bd and credentials are stored only on this deployment.</p>
+            </section>
+          )}
+
+          {activeTab === 'update' && (
+            <section className="space-y-6 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm md:p-8">
+              <div>
+                <h3 className="text-xl font-black text-gray-900">Application updates</h3>
+                <p className="mt-1 text-sm text-gray-500">Automatic updates change UPDATE_ENABLED in this deployment's environment file.</p>
+              </div>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-4">
+                <input
+                  type="checkbox"
+                  checked={developerUpdateSettings?.enabled ?? false}
+                  disabled={!developerUpdateSettings || savingAutoUpdate || runningManualUpdate}
+                  onChange={(event) => void saveAutoUpdate(event.target.checked)}
+                  className="mt-1 h-4 w-4 accent-[#0f2f57]"
+                />
+                <span>
+                  <span className="block font-bold text-gray-900">Enable automatic updates</span>
+                  <span className="mt-1 block text-sm text-gray-500">{developerUpdateSettings?.method === 'git' ? 'Updates use the configured Git deployment.' : 'Updates use the configured release package.'} Current version: {developerUpdateSettings?.currentVersion || 'Loading...'}</span>
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="primary"
+                  icon={<RefreshCw className="h-4 w-4" />}
+                  loading={runningManualUpdate}
+                  disabled={!developerUpdateSettings || savingAutoUpdate || runningManualUpdate}
+                  onClick={() => void runManualUpdate()}
+                >
+                  Update now
+                </Button>
+                {developerUpdateSettings && <span className="text-sm text-gray-500">Manual updates are available while automatic updates are disabled.</span>}
+              </div>
+
+              {manualUpdateResult && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950" role="status" aria-live="polite">
+                  <p className="font-bold">Update completed using {manualUpdateResult.method}.</p>
+                  <p className="mt-1">Version {manualUpdateResult.localVersion || 'unknown'} to {manualUpdateResult.remoteVersion || 'latest'}{manualUpdateResult.schema ? `; ${manualUpdateResult.schema}` : ''}</p>
+                </div>
+              )}
             </section>
           )}
 
