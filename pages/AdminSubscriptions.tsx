@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { formatCurrency, ICONS } from '../constants';
 import { Button, LoadingOverlay } from '../components';
+import { Modal } from '../components/Modal';
 import { useCapabilitySettings, useServiceSubscriptionOverview } from '../src/hooks/useQueries';
 import { useInitiatePipraPayCheckout } from '../src/hooks/useMutations';
 import {
@@ -26,6 +27,7 @@ const AdminSubscriptions: React.FC = () => {
   const checkoutMutation = useInitiatePipraPayCheckout();
   const [interval, setInterval] = useState<'monthly' | 'yearly'>('monthly');
   const [checkoutMessage, setCheckoutMessage] = useState<string | null>(null);
+  const [paymentToReplace, setPaymentToReplace] = useState<{ reference: string; transactionId: string } | null>(null);
   const toast = useToastNotifications();
   const queryClient = useQueryClient();
 
@@ -186,10 +188,24 @@ const AdminSubscriptions: React.FC = () => {
   const [expandedFeatures, setExpandedFeatures] = useState<Set<string>>(new Set());
   const toggleFeature = (key: string) => setExpandedFeatures((prev) => { const next = new Set(prev); next.has(key) ? next.delete(key) : next.add(key); return next; });
 
-  const startCheckout = async () => {
+  const startCheckout = async (replaceReference?: string) => {
     try {
-      const result = await checkoutMutation.mutateAsync({ interval, amount: selectedAmount });
+      const result = await checkoutMutation.mutateAsync({ interval, amount: selectedAmount, replaceReference });
+      if (result.requiresConfirmation && result.localReference) {
+        setPaymentToReplace({
+          reference: result.localReference,
+          transactionId: result.transactionId || result.localReference,
+        });
+        return;
+      }
+      if (result.alreadyPaid) {
+        setPaymentToReplace(null);
+        queryClient.invalidateQueries({ queryKey: ['service-subscription'], exact: false });
+        toast.success(`${result.message || 'This subscription period is already paid.'}${result.transactionId ? ` Transaction ID: ${result.transactionId}` : ''}`);
+        return;
+      }
       if (result.checkoutUrl) {
+        setPaymentToReplace(null);
         // Redirect the user to the PipraPay gateway page
         window.location.href = result.checkoutUrl;
       } else {
@@ -398,10 +414,10 @@ const AdminSubscriptions: React.FC = () => {
             onClick={startCheckout}
             variant="primary"
             size="lg"
-            disabled={selectedAmount <= 0 || checkoutMutation.isPending || processingPayment}
+            disabled={selectedAmount <= 0 || checkoutMutation.isPending}
             className="w-full"
           >
-            {checkoutMutation.isPending ? 'Redirecting to Gateway...' : processingPayment ? 'Payment Processing...' : (
+            {checkoutMutation.isPending ? 'Checking payment...' : (
               <span className="inline-flex items-center gap-2">
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
@@ -411,10 +427,38 @@ const AdminSubscriptions: React.FC = () => {
             )}
           </Button>
           {processingPayment && (
-            <p className="mt-3 text-center text-sm text-gray-400">A renewal payment is already in progress. Please wait for verification to complete.</p>
+            <p className="mt-3 text-center text-sm text-gray-500">A payment is already processing. If it is still unpaid, you can request to cancel it and start a new checkout.</p>
           )}
         </div>
       </section>
+
+      <Modal
+        isOpen={paymentToReplace !== null}
+        onClose={() => setPaymentToReplace(null)}
+        title="Cancel the previous payment?"
+        size="sm"
+        footer={(
+          <>
+            <Button variant="secondary" onClick={() => setPaymentToReplace(null)} disabled={checkoutMutation.isPending}>
+              Keep waiting
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => paymentToReplace && void startCheckout(paymentToReplace.reference)}
+              disabled={checkoutMutation.isPending}
+            >
+              {checkoutMutation.isPending ? 'Checking payment...' : 'Cancel and start new payment'}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3 text-sm text-gray-600">
+          <p>Your previous payment is still processing. We will verify it again before doing anything.</p>
+          <p>If it has already been paid, we will keep that payment, reuse its transaction ID, and will not start another checkout.</p>
+          <p>If it is still unpaid and you confirm, the previous payment will be marked cancelled and a new checkout will start.</p>
+          <p className="rounded-xl bg-gray-50 p-3 text-xs text-gray-500">Previous transaction ID: <span className="font-semibold text-gray-700">{paymentToReplace?.transactionId}</span></p>
+        </div>
+      </Modal>
 
       {/* ── Inactive / Available Features ── */}
       {capabilitySettings?.showInactiveSubscriptionFeatures !== false && inactiveKeys.length > 0 && (

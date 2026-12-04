@@ -3903,6 +3903,10 @@ final class MasterDataApi extends BaseService
             throw new RuntimeException('Payment gateway tables are missing. Run the latest migration first.');
         }
 
+        // Run lifecycle cleanup before checking for an existing checkout so an
+        // abandoned, expired gateway session cannot block a new renewal.
+        $this->serviceLifecycle()->getState();
+
         $gateway = $this->database->fetchOne('SELECT * FROM payment_gateway_settings LIMIT 1');
         if (!is_array($gateway)) {
             // Create a default entry if none exists
@@ -3941,15 +3945,77 @@ final class MasterDataApi extends BaseService
 
         $settings = $this->tableExists('service_subscription_settings') ? $this->database->fetchOne('SELECT * FROM service_subscription_settings LIMIT 1') : null;
         $billingVersion = max(1, (int) ($settings['billing_version'] ?? 1));
+        $replacementReference = trim((string) ($params['replaceReference'] ?? ''));
+        $recentlyApprovedPayment = $this->database->fetchOne(
+            "SELECT transaction_id
+             FROM service_subscription_payments
+             WHERE gateway_name = 'piprapay'
+               AND status = 'approved'
+               AND processed_at >= DATE_SUB(:checked_at, INTERVAL 30 MINUTE)
+             ORDER BY processed_at DESC
+             LIMIT 1",
+            [':checked_at' => $this->database->nowUtc()]
+        );
+        if ($recentlyApprovedPayment !== null) {
+            return [
+                'alreadyPaid' => true,
+                'transactionId' => (string) ($recentlyApprovedPayment['transaction_id'] ?? ''),
+                'message' => 'A subscription payment was just confirmed. Do not pay again; the existing transaction has been applied.',
+            ];
+        }
+
         $existingPayment = $this->database->fetchOne(
-            "SELECT status FROM service_subscription_payments WHERE billing_version = :billing_version AND status IN ('processing', 'approved') ORDER BY submitted_at DESC LIMIT 1",
+            "SELECT * FROM service_subscription_payments WHERE billing_version = :billing_version AND status IN ('processing', 'approved') ORDER BY submitted_at DESC LIMIT 1",
             [':billing_version' => $billingVersion]
         );
+        $replacementPayment = null;
         if ($existingPayment !== null) {
             $existingStatus = strtolower((string) ($existingPayment['status'] ?? 'processing'));
-            throw new RuntimeException($existingStatus === 'approved'
-                ? 'This subscription period has already been paid.'
-                : 'A subscription payment is already processing.');
+            $existingTransactionId = trim((string) ($existingPayment['transaction_id'] ?? ''));
+            if ($existingStatus === 'approved') {
+                return [
+                    'alreadyPaid' => true,
+                    'transactionId' => $existingTransactionId,
+                    'message' => 'This subscription period has already been paid. Reuse the existing transaction.',
+                ];
+            }
+
+            if (strtolower((string) ($existingPayment['gateway_name'] ?? '')) !== 'piprapay') {
+                throw new RuntimeException('A subscription payment is already processing.');
+            }
+
+            $existingReference = trim((string) ($existingPayment['local_reference'] ?? ''));
+            $existingGatewayId = trim((string) ($existingPayment['gateway_payment_id'] ?? ''));
+            if ($existingGatewayId === '') {
+                throw new RuntimeException('The existing payment cannot be verified yet. Please wait before starting another payment.');
+            }
+
+            // Always ask PipraPay for the latest status before offering a
+            // replacement, and check again when the user confirms it.
+            $existingVerification = $this->verifyAndApplyPipraPayPayment($existingGatewayId, $existingReference);
+            if (($existingVerification['paymentOutcome'] ?? '') === 'completed') {
+                return [
+                    'alreadyPaid' => true,
+                    'transactionId' => (string) ($existingVerification['transactionId'] ?? $existingGatewayId),
+                    'message' => 'Your previous payment was received. Do not pay again; the existing transaction has been applied.',
+                ];
+            }
+            if (($existingVerification['paymentOutcome'] ?? '') !== 'pending') {
+                $existingPayment = null;
+            } elseif ($replacementReference === '') {
+                return [
+                    'requiresConfirmation' => true,
+                    'localReference' => $existingReference,
+                    'transactionId' => $existingTransactionId,
+                    'message' => 'A payment is still processing. Confirm only if you want to cancel it and start a new payment.',
+                ];
+            } elseif (!hash_equals($existingReference, $replacementReference)) {
+                throw new RuntimeException('The processing payment changed. Refresh the subscription page and try again.');
+            } else {
+                $replacementPayment = $existingPayment;
+            }
+        } elseif ($replacementReference !== '') {
+            throw new RuntimeException('The previous payment is no longer processing. Refresh the subscription page before continuing.');
         }
         $reference = 'SUB-' . strtoupper(substr($this->uuid4(), 0, 12));
 
@@ -4012,6 +4078,50 @@ final class MasterDataApi extends BaseService
             throw new RuntimeException('PipraPay did not return a checkout URL.');
         }
 
+        if ($replacementPayment !== null) {
+            // Recheck immediately before retiring the old checkout. A payment
+            // that completed while the replacement checkout was being created
+            // must be applied and reused instead of starting another charge.
+            $replacementGatewayId = trim((string) ($replacementPayment['gateway_payment_id'] ?? ''));
+            $replacementLocalReference = trim((string) ($replacementPayment['local_reference'] ?? ''));
+            $latestVerification = $this->verifyAndApplyPipraPayPayment($replacementGatewayId, $replacementLocalReference);
+            if (($latestVerification['paymentOutcome'] ?? '') === 'completed') {
+                return [
+                    'alreadyPaid' => true,
+                    'transactionId' => (string) ($latestVerification['transactionId'] ?? $replacementGatewayId),
+                    'message' => 'Your previous payment was received. Do not pay again; the existing transaction has been applied.',
+                ];
+            }
+            if (($latestVerification['paymentOutcome'] ?? '') !== 'pending') {
+                $replacementPayment = null;
+            } else {
+                $cancelledRows = $this->database->execute(
+                    "UPDATE service_subscription_payments
+                     SET status = 'cancelled', processed_at = :processed_at, updated_at = :updated_at
+                     WHERE id = :id AND status = 'processing'",
+                    [
+                        ':processed_at' => $this->database->nowUtc(),
+                        ':updated_at' => $this->database->nowUtc(),
+                        ':id' => (string) $replacementPayment['id'],
+                    ]
+                );
+                if ($cancelledRows === 0) {
+                    $latestPayment = $this->database->fetchOne(
+                        'SELECT status, transaction_id FROM service_subscription_payments WHERE id = :id LIMIT 1',
+                        [':id' => (string) $replacementPayment['id']]
+                    );
+                    if (strtolower((string) ($latestPayment['status'] ?? '')) === 'approved') {
+                        return [
+                            'alreadyPaid' => true,
+                            'transactionId' => (string) ($latestPayment['transaction_id'] ?? $replacementGatewayId),
+                            'message' => 'Your previous payment was received. Do not pay again; the existing transaction has been applied.',
+                        ];
+                    }
+                    throw new RuntimeException('The previous payment changed while replacing it. Please refresh and try again.');
+                }
+            }
+        }
+
         $paymentId = $this->uuid4();
         $actorId = (string) ($user['id'] ?? $this->resolveSystemActorId());
         $this->database->execute(
@@ -4049,6 +4159,7 @@ final class MasterDataApi extends BaseService
             'checkoutUrl' => $checkoutUrl,
             'localReference' => $reference,
             'gatewayPaymentId' => $gatewayPaymentId,
+            'transactionId' => $gatewayPaymentId ?: $reference,
         ];
     }
 
@@ -4376,6 +4487,7 @@ final class MasterDataApi extends BaseService
             'paymentStatus' => $databaseStatus,
             'message' => $paymentMessage,
             'reference' => $reference,
+            'transactionId' => $eventId,
             'paymentFound' => true,
             'paymentKind' => $paymentKind,
             'emailSent' => $emailSent,
@@ -4607,8 +4719,17 @@ final class MasterDataApi extends BaseService
 
         $interval = trim((string) ($payment['billing_interval'] ?? 'monthly')) === 'yearly' ? 'yearly' : 'monthly';
         $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-        $currentEnd = $this->parseDateTimeValue((string) ($settings['current_period_end'] ?? $settings['due_at'] ?? ''), new \DateTimeZone('UTC'));
-        $base = $currentEnd instanceof \DateTimeImmutable && $currentEnd > $now ? $currentEnd : $now;
+        $timezone = new \DateTimeZone('UTC');
+        $currentPeriodEnd = $this->parseDateTimeValue((string) ($settings['current_period_end'] ?? ''), $timezone);
+        $dueAt = $this->parseDateTimeValue((string) ($settings['due_at'] ?? ''), $timezone);
+        $currentEnd = $currentPeriodEnd;
+        if ($dueAt instanceof \DateTimeImmutable && (!$currentEnd instanceof \DateTimeImmutable || $dueAt > $currentEnd)) {
+            $currentEnd = $dueAt;
+        }
+        // Renew from the last recorded expiry even when the subscription has
+        // already lapsed. Starting from "now" would discard the unused time
+        // from the previous billing period and shift the renewal date.
+        $base = $currentEnd instanceof \DateTimeImmutable ? $currentEnd : $now;
         $nextEnd = new \DateTimeImmutable(
             RecurringTransactionSchedule::nextOccurrence(
                 $base->format('Y-m-d H:i:s'),

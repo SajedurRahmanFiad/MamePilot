@@ -193,6 +193,7 @@ final class ServiceLifecycle
      */
     public function getState(): array
     {
+        $this->cancelExpiredGatewayPayments();
         $this->finalizeReadyPayments();
         $this->advanceRecurringCycleIfCovered();
 
@@ -327,6 +328,34 @@ final class ServiceLifecycle
             'billingVersion' => $billingVersion,
             'payment' => $processingPayment,
         ];
+    }
+
+    /**
+     * Gateway checkouts are only valid for a short window. If the customer
+     * leaves the gateway without completing or explicitly cancelling, release
+     * the billing period on the next subscription state read.
+     */
+    private function cancelExpiredGatewayPayments(): void
+    {
+        if (!$this->tableExists('service_subscription_payments')) {
+            return;
+        }
+
+        $now = $this->database->nowUtc();
+        $this->database->execute(
+            "UPDATE service_subscription_payments
+             SET status = 'cancelled',
+                 processed_at = :processed_at,
+                 updated_at = :updated_at
+             WHERE status = 'processing'
+               AND gateway_name = 'piprapay'
+               AND submitted_at <= DATE_SUB(:expiration_cutoff, INTERVAL 30 MINUTE)",
+            [
+                ':processed_at' => $now,
+                ':updated_at' => $now,
+                ':expiration_cutoff' => $now,
+            ]
+        );
     }
 
     public function finalizeReadyPayments(): void

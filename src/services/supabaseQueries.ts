@@ -794,7 +794,16 @@ export async function submitServiceSubscriptionPayment(payload: {
 export async function initiatePipraPayCheckout(payload: {
   interval: 'monthly' | 'yearly';
   amount: number;
-}): Promise<{ checkoutUrl: string; localReference: string; gatewayPaymentId?: string | null }> {
+  replaceReference?: string;
+}): Promise<{
+  checkoutUrl?: string;
+  localReference?: string;
+  gatewayPaymentId?: string | null;
+  transactionId?: string;
+  requiresConfirmation?: boolean;
+  alreadyPaid?: boolean;
+  message?: string;
+}> {
   return call('initiatePipraPayCheckout', payload, { timeoutMs: 30000 });
 }
 
