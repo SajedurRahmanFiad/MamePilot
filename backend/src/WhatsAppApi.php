@@ -921,10 +921,15 @@ final class WhatsAppApi extends BaseService
     {
         $description = $syncType === 'history' ? 'Message history' : 'WhatsApp contact';
         $prefix = $description . ' synchronization could not be started' . ($automatic ? ' automatically' : '') . '.';
-        if (str_contains($exception->getMessage(), '[135000]')) {
-            return $prefix . ' Meta returned generic error 135000, which does not identify the cause or establish that the 24-hour onboarding window has expired. Confirm that the business approved sharing ' . ($syncType === 'history' ? 'chat history' : 'contacts') . ' during coexistence setup and that the request is being made within 24 hours of onboarding. If those conditions are met, share the Meta trace ID with Meta support. A sync request Meta accepts is one-time and cannot be reset by retrying. Meta details: ' . $exception->getMessage();
+        $metaMessage = $exception->getMessage();
+        if (str_contains($metaMessage, '[135000]')) {
+            $sharingType = $syncType === 'history' ? 'chat history' : 'contacts';
+            if (preg_match('/outside of (?:the )?allowed time window|only be made within 24 hours of onboarding/i', $metaMessage) === 1) {
+                return $prefix . ' Meta reports that the 24-hour onboarding window for this request has expired. Retrying will not reset that window. Confirm the business approved sharing ' . $sharingType . ' during coexistence setup and check the onboarding time. If the request was made within 24 hours, share the Meta trace ID with Meta support. Meta details: ' . $metaMessage;
+            }
+            return $prefix . ' Meta returned generic error 135000, which does not identify the cause or establish that the 24-hour onboarding window has expired. Confirm that the business approved sharing ' . $sharingType . ' during coexistence setup and that the request is being made within 24 hours of onboarding. If those conditions are met, share the Meta trace ID with Meta support. A sync request Meta accepts is one-time and cannot be reset by retrying. Meta details: ' . $metaMessage;
         }
-        return $prefix . ' ' . $exception->getMessage();
+        return $prefix . ' ' . $metaMessage;
     }
 
     private function upsertSettings(array $updates): void

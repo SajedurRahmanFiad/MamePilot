@@ -23,6 +23,27 @@ $actor = $database->fetchOne("SELECT id, phone, role FROM users WHERE role = 'De
 if ($actor === null) throw new RuntimeException('Local Developer test actor is unavailable.');
 $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $auth->issueToken($actor);
 $whatsapp = new WhatsAppApi($database, $auth, $config);
+$syncFailureMessage = new ReflectionMethod(WhatsAppApi::class, 'businessAppSyncFailureMessage');
+$outsideWindowMessage = $syncFailureMessage->invoke(
+    $whatsapp,
+    'history',
+    new RuntimeException('(#135000) Generic user error [135000]: Synchronization Request made outside of allowed time window: Synchronization request can only be made within 24 hours of onboarding (Meta trace ID test-trace)')
+);
+whatsappCoexistenceAssert(
+    str_contains($outsideWindowMessage, 'Retrying will not reset that window.')
+        && str_contains($outsideWindowMessage, 'Meta trace ID test-trace'),
+    'An explicit expired onboarding-window error was reported as an ambiguous retryable error.'
+);
+$genericSyncFailureMessage = $syncFailureMessage->invoke(
+    $whatsapp,
+    'contacts',
+    new RuntimeException('(#135000) Generic user error [135000]: unknown cause (Meta trace ID generic-trace)')
+);
+whatsappCoexistenceAssert(
+    str_contains($genericSyncFailureMessage, 'does not identify the cause')
+        && str_contains($genericSyncFailureMessage, 'generic-trace'),
+    'A generic 135000 error lost its cautious guidance or Meta trace ID.'
+);
 // Run lazy, row-preserving schema initialization before opening the test
 // transaction. MySQL DDL implicitly commits, so doing this inside the
 // transaction could let the test fixtures escape rollback on an older schema.
