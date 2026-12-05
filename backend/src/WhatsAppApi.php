@@ -922,7 +922,7 @@ final class WhatsAppApi extends BaseService
         $description = $syncType === 'history' ? 'Message history' : 'WhatsApp contact';
         $prefix = $description . ' synchronization could not be started' . ($automatic ? ' automatically' : '') . '.';
         if (str_contains($exception->getMessage(), '[135000]')) {
-            return $prefix . ' Meta allows synchronization only within 24 hours of onboarding. If that window has passed, offboard the number and complete Embedded Signup again.';
+            return $prefix . ' Meta returned generic error 135000; this alone does not establish that the 24-hour onboarding window has expired. Meta details: ' . $exception->getMessage();
         }
         return $prefix . ' ' . $exception->getMessage();
     }
@@ -1082,7 +1082,15 @@ final class WhatsAppApi extends BaseService
             $error = $decoded['error'];
             $message = trim((string) ($error['message'] ?? ''));
             $code = trim((string) ($error['code'] ?? ''));
-            return $message !== '' ? $message . ($code !== '' ? ' [' . $code . ']' : '') : $fallback;
+            if ($message === '') return $fallback;
+            $details = $message . ($code !== '' ? ' [' . $code . ']' : '');
+            $subcode = trim((string) ($error['error_subcode'] ?? ''));
+            if ($subcode !== '') $details .= ' subcode [' . $subcode . ']';
+            $userMessage = trim((string) ($error['error_user_msg'] ?? ''));
+            if ($userMessage !== '' && $userMessage !== $message) $details .= ': ' . $userMessage;
+            $traceId = trim((string) ($error['fbtrace_id'] ?? ''));
+            if ($traceId !== '') $details .= ' (Meta trace ID ' . $traceId . ')';
+            return $details;
         }
         return $fallback;
     }
