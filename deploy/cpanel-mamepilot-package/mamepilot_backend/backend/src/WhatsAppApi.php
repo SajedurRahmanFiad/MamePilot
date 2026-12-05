@@ -922,7 +922,7 @@ final class WhatsAppApi extends BaseService
         $description = $syncType === 'history' ? 'Message history' : 'WhatsApp contact';
         $prefix = $description . ' synchronization could not be started' . ($automatic ? ' automatically' : '') . '.';
         if (str_contains($exception->getMessage(), '[135000]')) {
-            return $prefix . ' Meta returned generic error 135000; this alone does not establish that the 24-hour onboarding window has expired. Meta details: ' . $exception->getMessage();
+            return $prefix . ' Meta returned generic error 135000, which does not identify the cause or establish that the 24-hour onboarding window has expired. Confirm that the business approved sharing ' . ($syncType === 'history' ? 'chat history' : 'contacts') . ' during coexistence setup and that the request is being made within 24 hours of onboarding. If those conditions are met, share the Meta trace ID with Meta support. A sync request Meta accepts is one-time and cannot be reset by retrying. Meta details: ' . $exception->getMessage();
         }
         return $prefix . ' ' . $exception->getMessage();
     }
@@ -1086,8 +1086,11 @@ final class WhatsAppApi extends BaseService
             $details = $message . ($code !== '' ? ' [' . $code . ']' : '');
             $subcode = trim((string) ($error['error_subcode'] ?? ''));
             if ($subcode !== '') $details .= ' subcode [' . $subcode . ']';
+            $errorData = is_array($error['error_data'] ?? null) ? $error['error_data'] : [];
+            $dataDetails = trim((string) ($errorData['details'] ?? ''));
+            if ($dataDetails !== '' && $dataDetails !== $message) $details .= ': ' . $dataDetails;
             $userMessage = trim((string) ($error['error_user_msg'] ?? ''));
-            if ($userMessage !== '' && $userMessage !== $message) $details .= ': ' . $userMessage;
+            if ($userMessage !== '' && $userMessage !== $message && $userMessage !== $dataDetails) $details .= ': ' . $userMessage;
             $traceId = trim((string) ($error['fbtrace_id'] ?? ''));
             if ($traceId !== '') $details .= ' (Meta trace ID ' . $traceId . ')';
             return $details;
