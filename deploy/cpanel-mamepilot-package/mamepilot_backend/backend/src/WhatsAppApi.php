@@ -299,9 +299,8 @@ final class WhatsAppApi extends BaseService
                 $results[$label] = $this->requestBusinessAppSync($syncType);
             } catch (\Throwable $exception) {
                 if ($type !== 'all') throw $exception;
-                $warnings[] = $label === 'history'
-                    ? 'Message history synchronization could not be started.'
-                    : 'WhatsApp contact synchronization could not be started.';
+                $description = $label === 'history' ? 'Message history' : 'WhatsApp contact';
+                $warnings[] = $description . ' synchronization could not be started: ' . $exception->getMessage();
             }
         }
         if ($results === [] && $warnings !== []) {
@@ -906,7 +905,7 @@ final class WhatsAppApi extends BaseService
         $response = $this->graphRequest('POST', '/' . rawurlencode($phoneId) . '/smb_app_data', [
             'messaging_product' => 'whatsapp',
             'sync_type' => $syncType,
-        ], $settings);
+        ], $settings, [], true);
         $requestId = trim((string) ($response['request_id'] ?? ''));
         $this->database->execute(
             'UPDATE whatsapp_settings SET ' . $idColumn . ' = :request_id, ' . $timeColumn . ' = :requested_at, updated_at = :updated WHERE id = :id',
@@ -1027,7 +1026,7 @@ final class WhatsAppApi extends BaseService
     }
 
     /** @return array<string, mixed> */
-    private function graphRequest(string $method, string $path, ?array $body, array $settings, array $query = []): array
+    private function graphRequest(string $method, string $path, ?array $body, array $settings, array $query = [], bool $formEncoded = false): array
     {
         return $this->graphRequestWithToken(
             $method,
@@ -1035,20 +1034,24 @@ final class WhatsAppApi extends BaseService
             $body,
             (string) ($settings['access_token'] ?? ''),
             $this->normalizeGraphVersion($settings['graph_version'] ?? self::DEFAULT_GRAPH_VERSION),
-            $query
+            $query,
+            $formEncoded
         );
     }
 
     /** @return array<string, mixed> */
-    private function graphRequestWithToken(string $method, string $path, ?array $body, ?string $accessToken, string $graphVersion, array $query = []): array
+    private function graphRequestWithToken(string $method, string $path, ?array $body, ?string $accessToken, string $graphVersion, array $query = [], bool $formEncoded = false): array
     {
         $url = 'https://graph.facebook.com/' . $this->normalizeGraphVersion($graphVersion) . $path;
         if ($query !== []) $url .= '?' . http_build_query($query);
-        $headers = ['Content-Type: application/json'];
+        $headers = ['Content-Type: ' . ($formEncoded ? 'application/x-www-form-urlencoded' : 'application/json')];
         if ($accessToken !== null && trim($accessToken) !== '') $headers[] = 'Authorization: Bearer ' . trim($accessToken);
+        $encodedBody = $body === null
+            ? null
+            : ($formEncoded ? http_build_query($body) : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         if (!function_exists('curl_init')) {
             $contextOptions = ['http' => ['method' => $method, 'timeout' => 30, 'ignore_errors' => true, 'header' => implode("\r\n", $headers) . "\r\n"]];
-            if ($body !== null) $contextOptions['http']['content'] = json_encode($body);
+            if ($encodedBody !== null) $contextOptions['http']['content'] = $encodedBody;
             $raw = file_get_contents($url, false, stream_context_create($contextOptions));
             $decoded = json_decode((string) $raw, true);
             if (!is_array($decoded) || isset($decoded['error'])) throw new RuntimeException($this->metaError($decoded, 'Meta WhatsApp API request failed.'));
@@ -1056,7 +1059,7 @@ final class WhatsAppApi extends BaseService
         }
         $handle = curl_init($url);
         $options = [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 45, CURLOPT_HTTPHEADER => $headers];
-        if ($body !== null) $options[CURLOPT_POSTFIELDS] = json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($encodedBody !== null) $options[CURLOPT_POSTFIELDS] = $encodedBody;
         curl_setopt_array($handle, $options);
         $raw = curl_exec($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE);
