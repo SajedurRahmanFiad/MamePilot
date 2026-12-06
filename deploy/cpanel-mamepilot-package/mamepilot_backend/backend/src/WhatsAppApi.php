@@ -620,19 +620,38 @@ final class WhatsAppApi extends BaseService
         $contact = $this->resolveContact($params);
         $dataUrl = trim((string) ($params['dataUrl'] ?? ''));
         $fileName = trim((string) ($params['fileName'] ?? 'attachment'));
-        $mime = strtolower(trim((string) ($params['mimeType'] ?? 'application/octet-stream')));
+        $requestedMime = strtolower(trim((string) ($params['mimeType'] ?? 'application/octet-stream')));
         $decoded = $this->decodeDataUrl($dataUrl);
         if ($decoded === null) {
             throw new RuntimeException('The selected WhatsApp file could not be read.');
         }
         [$decodedMime, $bytes] = $decoded;
-        if ($mime === 'application/octet-stream' || $mime === '') {
-            $mime = $decodedMime;
+        if ($requestedMime !== '' && $requestedMime !== 'application/octet-stream' && $decodedMime !== 'application/octet-stream' && $requestedMime !== $decodedMime) {
+            throw new RuntimeException('The attachment type does not match the selected file. Please choose the file again.');
         }
-        if (strlen($bytes) > self::MAX_MEDIA_BYTES) {
-            throw new RuntimeException('WhatsApp media is limited to 16 MB in this inbox.');
+        $mime = $decodedMime !== '' && $decodedMime !== 'application/octet-stream' ? $decodedMime : $requestedMime;
+        $allowedMediaTypes = [
+            'image/jpeg' => 'image', 'image/png' => 'image',
+            'video/mp4' => 'video', 'video/3gpp' => 'video',
+            'audio/aac' => 'audio', 'audio/amr' => 'audio', 'audio/mpeg' => 'audio', 'audio/mp4' => 'audio', 'audio/ogg' => 'audio',
+            'application/pdf' => 'document', 'text/plain' => 'document', 'text/csv' => 'document',
+            'application/msword' => 'document', 'application/vnd.ms-excel' => 'document', 'application/vnd.ms-powerpoint' => 'document',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'document',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'document',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'document',
+        ];
+        if (!isset($allowedMediaTypes[$mime])) {
+            throw new RuntimeException('WhatsApp does not support this file type. Choose a JPG, PNG, MP4, 3GP, supported audio file, PDF, Office document, or text file.');
         }
-        $messageType = $this->mediaMessageType($mime);
+        $messageType = $allowedMediaTypes[$mime];
+        $maxBytes = $messageType === 'image' ? 5 * 1024 * 1024 : self::MAX_MEDIA_BYTES;
+        if (strlen($bytes) > $maxBytes) {
+            $sizeLimit = $messageType === 'image' ? '5 MB for images' : '16 MB for attachments';
+            throw new RuntimeException('WhatsApp ' . $sizeLimit . ' is the limit in this inbox.');
+        }
+        if ($bytes === '') {
+            throw new RuntimeException('The selected WhatsApp file is empty.');
+        }
         $settings = $this->requireConfiguredSettings();
         $mediaId = $this->uploadMedia($bytes, $mime, $fileName, $settings);
         $body = [
@@ -648,7 +667,13 @@ final class WhatsAppApi extends BaseService
         ];
         $response = $this->graphRequest('POST', '/' . rawurlencode((string) $settings['phone_number_id']) . '/messages', $body, $settings);
         $messageId = (string) (($response['messages'][0]['id'] ?? '') ?: $this->uuid4());
-        $localUrl = $this->saveUploadedFileFromDataUrl('data:' . $mime . ';base64,' . base64_encode($bytes), 'whatsapp', $fileName);
+        try {
+            $localUrl = $this->saveUploadedFileFromDataUrl('data:' . $mime . ';base64,' . base64_encode($bytes), 'whatsapp', $fileName);
+        } catch (\Throwable $exception) {
+            // Meta has already accepted the send; the message read path can
+            // download this media ID later if local persistence is unavailable.
+            $localUrl = null;
+        }
         $caption = trim((string) ($params['caption'] ?? ''));
         $row = $this->storeOutboundMessage($contact, $messageId, $messageType, $caption, $caption, $mediaId, $localUrl, 'accepted', $user['id'] ?? null, $mime, $fileName);
         return $this->mapMessage($row);
@@ -1020,14 +1045,6 @@ final class WhatsAppApi extends BaseService
         return preg_replace('/[^0-9]/', '', (string) ($value ?? '')) ?: '';
     }
 
-    private function mediaMessageType(string $mime): string
-    {
-        if (str_starts_with($mime, 'image/')) return 'image';
-        if (str_starts_with($mime, 'video/')) return 'video';
-        if (str_starts_with($mime, 'audio/')) return 'audio';
-        return 'document';
-    }
-
     /** @return array<string, mixed> */
     private function storeOutboundMessage(array $contact, string $messageId, string $type, ?string $text, ?string $caption, ?string $mediaId, ?string $mediaUrl, string $status, $createdBy, ?string $mime = null, ?string $fileName = null, ?array $payload = null): array
     {
@@ -1098,7 +1115,7 @@ final class WhatsAppApi extends BaseService
     /** @return array<string, mixed> */
     private function graphRequestWithToken(string $method, string $path, ?array $body, ?string $accessToken, string $graphVersion, array $query = []): array
     {
-        $url = 'https://graph.facebook.com/' . $this->normalizeGraphVersion($graphVersion) . $path;
+        $url = $this->graphBaseUrl(['graph_version' => $graphVersion]) . $path;
         if ($query !== []) $url .= '?' . http_build_query($query);
         $headers = ['Content-Type: application/json'];
         if ($accessToken !== null && trim($accessToken) !== '') $headers[] = 'Authorization: Bearer ' . trim($accessToken);
@@ -1123,6 +1140,12 @@ final class WhatsAppApi extends BaseService
             throw new RuntimeException($this->metaError($decoded, 'Meta WhatsApp API request failed.') . ($status > 0 ? ' (HTTP ' . $status . ')' : ''));
         }
         return $decoded;
+    }
+
+    /** @param array<string, mixed> $settings */
+    private function graphBaseUrl(array $settings): string
+    {
+        return 'https://graph.facebook.com/' . $this->normalizeGraphVersion($settings['graph_version'] ?? self::DEFAULT_GRAPH_VERSION);
     }
 
     private function metaError($decoded, string $fallback): string

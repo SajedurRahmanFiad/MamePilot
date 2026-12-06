@@ -38,6 +38,30 @@ import { formatDate } from '../utils';
 type ContactFilter = 'all' | 'unread';
 type WhatsAppTemplate = { id: string; name: string; language: string; status: string; category: string; components?: any[] };
 const CONTACT_PAGE_SIZE = 50;
+const ATTACHMENT_MIME_TYPES = new Set([
+  'image/jpeg', 'image/png', 'video/mp4', 'video/3gpp',
+  'audio/aac', 'audio/amr', 'audio/mpeg', 'audio/mp4', 'audio/ogg',
+  'application/pdf', 'text/plain', 'text/csv', 'application/msword',
+  'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+]);
+
+function attachmentMimeType(file: File): string {
+  if (file.type) return file.type.toLowerCase();
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const byExtension: Record<string, string> = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', mp4: 'video/mp4', '3gp': 'video/3gpp',
+    aac: 'audio/aac', amr: 'audio/amr', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg',
+    pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', doc: 'application/msword',
+    xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  };
+  return byExtension[extension] || 'application/octet-stream';
+}
 
 const EMOJIS = ['😀', '😂', '😍', '🙏', '👍', '❤️', '🎉', '✅', '📦', '🚚', '💳', '☎️'];
 
@@ -288,10 +312,13 @@ const WhatsApp: React.FC = () => {
   const selectFile = async (file: File | undefined) => {
     setShowAttachmentMenu(false);
     if (!file || !selectedContactId) return;
-    if (file.size > 16 * 1024 * 1024) { toast.error('Select a file smaller than 16 MB.'); return; }
+    const mimeType = attachmentMimeType(file);
+    if (!ATTACHMENT_MIME_TYPES.has(mimeType)) { toast.error('This file type is not supported by WhatsApp. Choose a JPG, PNG, MP4, 3GP, supported audio file, PDF, Office document, or text file.'); return; }
+    const maxBytes = mimeType.startsWith('image/') ? 5 * 1024 * 1024 : 16 * 1024 * 1024;
+    if (file.size > maxBytes) { toast.error(mimeType.startsWith('image/') ? 'WhatsApp images must be 5 MB or smaller.' : 'Attachments must be 16 MB or smaller in this inbox.'); return; }
     try {
       const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
-      await sendMedia.mutateAsync({ contactId: selectedContactId, dataUrl, fileName: file.name, mimeType: file.type || 'application/octet-stream' });
+      await sendMedia.mutateAsync({ contactId: selectedContactId, dataUrl, fileName: file.name, mimeType });
       shouldStickToBottom.current = true;
     } catch (error) {
       toast.error(friendlyError(error, 'Could not send the attachment. Please try again.'));
@@ -374,8 +401,8 @@ const WhatsApp: React.FC = () => {
       </div>
 
       <div className="relative shrink-0 border-t border-gray-200 bg-white px-3 py-2">
-        <input ref={imageInputRef} type="file" accept="image/*,video/*,audio/*" className="hidden" onChange={(event) => selectFile(event.target.files?.[0])} />
-        <input ref={documentInputRef} type="file" className="hidden" onChange={(event) => selectFile(event.target.files?.[0])} />
+        <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/amr,audio/mpeg,audio/mp4,audio/ogg" className="hidden" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectFile(file); }} />
+        <input ref={documentInputRef} type="file" accept="application/pdf,text/plain,text/csv,application/msword,application/vnd.ms-excel,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation" className="hidden" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectFile(file); }} />
         {showAttachmentMenu && <div className="absolute bottom-16 left-3 z-20 w-48 rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl"><button onClick={() => imageInputRef.current?.click()} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><ImageIcon size={17} className="text-purple-500" />Photo, video or audio</button><button onClick={() => documentInputRef.current?.click()} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><FileText size={17} className="text-blue-500" />Document</button></div>}
         {showEmojiMenu && <div className="absolute bottom-16 left-12 z-20 grid w-64 grid-cols-6 gap-1 rounded-xl border border-gray-100 bg-white p-3 shadow-xl">{EMOJIS.map((emoji) => <button key={emoji} onClick={() => { setText((current) => current + emoji); setShowEmojiMenu(false); textareaRef.current?.focus(); }} className="rounded p-1 text-xl hover:bg-gray-100">{emoji}</button>)}</div>}
         <div className="flex items-end gap-2">
