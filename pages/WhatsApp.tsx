@@ -12,7 +12,6 @@ import {
   Loader2,
   MessageSquare,
   Paperclip,
-  Plus,
   RefreshCw,
   Search,
   Send,
@@ -25,7 +24,6 @@ import LeadIntelligencePanel from '../components/LeadIntelligencePanel';
 import { useWhatsAppContacts, useWhatsAppMessages, useWhatsAppTemplates } from '../src/hooks/useQueries';
 import { useLeadIntelligence } from '../src/hooks/useQueries';
 import {
-  useCreateWhatsAppConversation,
   useMarkWhatsAppConversationRead,
   useSendWhatsAppMediaMessage,
   useSendWhatsAppMessage,
@@ -144,40 +142,6 @@ const MessageBubble: React.FC<{ message: WhatsAppMessage }> = ({ message }) => {
   );
 };
 
-const NewConversationModal: React.FC<{
-  open: boolean;
-  pending: boolean;
-  onClose: () => void;
-  onSubmit: (phoneNumber: string, name: string) => void;
-}> = ({ open, pending, onClose, onSubmit }) => {
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  useEffect(() => { if (!open) { setPhone(''); setName(''); } }, [open]);
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950/40 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <form className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onSubmit={(event) => { event.preventDefault(); onSubmit(phone, name); }}>
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-black text-gray-900">New WhatsApp chat</h3>
-          <button type="button" onClick={onClose} className="rounded-full p-2 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
-        </div>
-        <p className="mt-2 text-sm text-gray-500">Use the full number with country code and no leading plus sign.</p>
-        <label className="mt-5 block space-y-2 text-sm font-bold text-gray-700">
-          <span>WhatsApp number</span>
-          <input autoFocus value={phone} onChange={(event) => setPhone(event.target.value)} className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-emerald-500" placeholder="8801XXXXXXXXX" required />
-        </label>
-        <label className="mt-4 block space-y-2 text-sm font-bold text-gray-700">
-          <span>Name <span className="font-normal text-gray-400">(optional)</span></span>
-          <input value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-emerald-500" placeholder="Patient name" />
-        </label>
-        <button type="submit" disabled={pending || !phone.trim()} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
-          {pending && <Loader2 size={17} className="animate-spin" />} Start conversation
-        </button>
-      </form>
-    </div>
-  );
-};
-
 function templateVariableFields(template: WhatsAppTemplate | undefined): Array<{ key: string; label: string; componentIndex: number; componentType: string; placeholder: string }> {
   const fields: Array<{ key: string; label: string; componentIndex: number; componentType: string; placeholder: string }> = [];
   (template?.components || []).forEach((component, componentIndex) => {
@@ -256,7 +220,6 @@ const WhatsApp: React.FC = () => {
   const [text, setText] = useState('');
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showEmojiMenu, setShowEmojiMenu] = useState(false);
-  const [showNewChat, setShowNewChat] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLeadPanel, setShowLeadPanel] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -281,7 +244,6 @@ const WhatsApp: React.FC = () => {
   const leadIntelligence = useLeadIntelligence({ channel: 'whatsapp', contactId: selectedContactId || undefined }, showLeadPanel && Boolean(selectedContactId));
   const messages = messagesQuery.data?.data || [];
   const templatesQuery = useWhatsAppTemplates(showTemplates);
-  const createConversation = useCreateWhatsAppConversation();
   const markRead = useMarkWhatsAppConversationRead();
   const sendText = useSendWhatsAppMessage();
   const sendMedia = useSendWhatsAppMediaMessage();
@@ -339,13 +301,6 @@ const WhatsApp: React.FC = () => {
     }
   };
 
-  const startConversation = async (phoneNumber: string, name: string) => {
-    try {
-      const contact = await createConversation.mutateAsync({ phoneNumber, name: name.trim() || undefined });
-      setSelectedContactId(contact.id); setShowNewChat(false); shouldStickToBottom.current = true;
-    } catch (error) { toast.error(friendlyError(error, 'Could not start the conversation. Please try again.')); }
-  };
-
   const submitTemplate = async (template: WhatsAppTemplate, values: Record<string, string>) => {
     if (!selectedContactId) return;
     const fields = templateVariableFields(template);
@@ -367,7 +322,6 @@ const WhatsApp: React.FC = () => {
           <div><h1 className="text-lg font-black">WhatsApp</h1><p className="text-[11px] font-medium text-emerald-100">{terminology.customers} conversations</p></div>
           <div className="flex items-center gap-1">
             <button onClick={() => contactsQuery.refetch()} className="rounded-full p-2 hover:bg-emerald-600" aria-label="Refresh chats"><RefreshCw size={18} className={contactsQuery.isFetching ? 'animate-spin' : ''} /></button>
-            <button onClick={() => setShowNewChat(true)} className="rounded-full p-2 hover:bg-emerald-600" aria-label="New chat"><Plus size={20} /></button>
           </div>
         </div>
         <div className="relative">
@@ -382,7 +336,7 @@ const WhatsApp: React.FC = () => {
         {contactsQuery.isPending ? Array.from({ length: 6 }).map((_, index) => <div key={index} className="flex animate-pulse gap-3 px-4 py-3"><div className="h-11 w-11 rounded-full bg-gray-100" /><div className="flex-1"><div className="mt-1 h-3 w-1/2 rounded bg-gray-100" /><div className="mt-3 h-3 w-4/5 rounded bg-gray-100" /></div></div>) : contactsQuery.isError ? (
           <div className="p-6 text-center"><AlertCircle className="mx-auto text-red-400" /><p className="mt-3 text-sm font-bold text-gray-700">Could not load chats</p><p className="mt-1 text-xs text-red-600">Please try again. If it still does not work, ask an administrator for help.</p></div>
         ) : contacts.length === 0 ? (
-          <div className="flex h-full min-h-56 flex-col items-center justify-center px-8 text-center"><MessageSquare size={36} className="text-gray-200" /><p className="mt-4 text-sm font-bold text-gray-700">No conversations yet</p><p className="mt-1 text-xs leading-relaxed text-gray-400">New messages will appear here. You can also start a chat with a customer.</p></div>
+          <div className="flex h-full min-h-56 flex-col items-center justify-center px-8 text-center"><MessageSquare size={36} className="text-gray-200" /><p className="mt-4 text-sm font-bold text-gray-700">No conversations yet</p><p className="mt-1 text-xs leading-relaxed text-gray-400">New messages will appear here.</p></div>
         ) : <>{contacts.map((contact) => (
           <button key={contact.id} onClick={() => { setSelectedContactId(contact.id); shouldStickToBottom.current = true; }} className={`flex w-full items-center gap-3 border-b border-gray-50 px-4 py-3 text-left hover:bg-gray-50 ${selectedContactId === contact.id ? 'bg-emerald-50' : ''}`}>
             <ContactAvatar contact={contact} />
@@ -436,7 +390,7 @@ const WhatsApp: React.FC = () => {
     </div>
   ) : (
     <div className="hidden h-full flex-col items-center justify-center bg-gray-50 px-8 text-center md:flex">
-      {!configured ? <><div className="flex h-28 w-28 items-center justify-center rounded-full bg-amber-50"><Settings size={42} className="text-amber-400" /></div><h2 className="mt-6 text-xl font-black text-gray-800">Set up WhatsApp</h2><p className="mt-2 max-w-md text-sm leading-relaxed text-gray-500">WhatsApp is not ready yet. Open settings to finish the setup.</p><Link to="/settings?tab=whatsapp" className="mt-5 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700">Open settings</Link></> : <><div className="flex h-32 w-32 items-center justify-center rounded-full bg-emerald-50"><MessageSquare size={52} className="text-emerald-300" /></div><h2 className="mt-6 text-xl font-black text-gray-800">WhatsApp conversations</h2><p className="mt-2 max-w-md text-sm leading-relaxed text-gray-500">Choose a conversation or start a new chat with a customer.</p></>}
+      {!configured ? <><div className="flex h-28 w-28 items-center justify-center rounded-full bg-amber-50"><Settings size={42} className="text-amber-400" /></div><h2 className="mt-6 text-xl font-black text-gray-800">Set up WhatsApp</h2><p className="mt-2 max-w-md text-sm leading-relaxed text-gray-500">WhatsApp is not ready yet. Open settings to finish the setup.</p><Link to="/settings?tab=whatsapp" className="mt-5 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-700">Open settings</Link></> : <><div className="flex h-32 w-32 items-center justify-center rounded-full bg-emerald-50"><MessageSquare size={52} className="text-emerald-300" /></div><h2 className="mt-6 text-xl font-black text-gray-800">WhatsApp conversations</h2><p className="mt-2 max-w-md text-sm leading-relaxed text-gray-500">Choose a conversation to view messages.</p></>}
     </div>
   );
 
@@ -445,7 +399,6 @@ const WhatsApp: React.FC = () => {
       <div className={`${selectedContactId ? 'hidden md:flex' : 'flex'} h-full min-h-0 w-full shrink-0 flex-col border-r border-gray-100 md:w-[360px] md:min-w-[360px]`}>{listPanel}</div>
       {selectedContactId && showLeadPanel && <LeadIntelligencePanel lead={leadIntelligence.data} loading={leadIntelligence.isPending || leadIntelligence.isFetching} error={leadIntelligence.error instanceof Error ? leadIntelligence.error.message : null} onClose={() => setShowLeadPanel(false)} onRefresh={() => leadIntelligence.refetch()} onSendSuggestion={sendSuggestedReply} />}
       <div className={`${selectedContactId ? 'flex' : 'hidden md:flex'} h-full min-h-0 min-w-0 flex-1 flex-col`}>{chatPanel}</div>
-      <NewConversationModal open={showNewChat} pending={createConversation.isPending} onClose={() => setShowNewChat(false)} onSubmit={startConversation} />
       <TemplateModal open={showTemplates} templates={(templatesQuery.data?.data || []) as WhatsAppTemplate[]} loading={templatesQuery.isPending} error={templatesQuery.error?.message} pending={sendTemplate.isPending} onClose={() => setShowTemplates(false)} onSend={submitTemplate} />
     </div>
   );

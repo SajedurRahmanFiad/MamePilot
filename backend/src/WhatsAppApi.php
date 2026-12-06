@@ -444,14 +444,12 @@ final class WhatsAppApi extends BaseService
             $rows = $this->database->fetchAll(
                 'SELECT * FROM whatsapp_messages
                  WHERE contact_id = :contact_id
-                   AND (updated_at > :updated_after_gt OR (updated_at = :updated_after_eq AND id > :updated_after_id))
+                   AND updated_at >= :updated_after_gt
                  ORDER BY updated_at ASC, id ASC
                  LIMIT ' . $limit,
                 [
                     ':contact_id' => $contactId,
                     ':updated_after_gt' => $updatedAfter,
-                    ':updated_after_eq' => $updatedAfter,
-                    ':updated_after_id' => $updatedAfterId,
                 ]
             );
         } else {
@@ -461,6 +459,44 @@ final class WhatsAppApi extends BaseService
             );
             $rows = array_reverse($rows);
         }
+        $rowsById = [];
+        foreach ($rows as $row) $rowsById[(string) $row['id']] = $row;
+        $missingMediaRows = $this->database->fetchAll(
+            "SELECT * FROM whatsapp_messages
+             WHERE contact_id = :contact_id
+               AND media_id IS NOT NULL AND media_id <> ''
+               AND (media_url IS NULL OR media_url = '')
+               AND message_type IN ('image', 'sticker', 'video', 'audio', 'document')
+             ORDER BY updated_at ASC, id ASC
+             LIMIT 5",
+            [':contact_id' => $contactId]
+        );
+        foreach ($missingMediaRows as $row) {
+            $mediaId = trim((string) ($row['media_id'] ?? ''));
+            $messageType = (string) ($row['message_type'] ?? '');
+            if ($mediaId === '') continue;
+            $downloadedUrl = $this->downloadMedia(
+                $mediaId,
+                (string) ($row['media_mime_type'] ?? 'application/octet-stream'),
+                (string) ($row['file_name'] ?? ($messageType . '-' . ($row['wa_message_id'] ?? $row['id'] ?? 'media')))
+            );
+            if ($downloadedUrl === null) {
+                $this->database->execute('UPDATE whatsapp_messages SET updated_at = :updated WHERE id = :id', [
+                    ':updated' => $this->database->nowUtc(),
+                    ':id' => $row['id'],
+                ]);
+                continue;
+            }
+            $this->database->execute('UPDATE whatsapp_messages SET media_url = :url, updated_at = :updated WHERE id = :id', [
+                ':url' => $downloadedUrl,
+                ':updated' => $this->database->nowUtc(),
+                ':id' => $row['id'],
+            ]);
+            $row['media_url'] = $downloadedUrl;
+            $rowsById[(string) $row['id']] = $row;
+        }
+        $rows = array_values($rowsById);
+        usort($rows, static fn(array $left, array $right): int => [$left['message_at'] ?? '', $left['created_at'] ?? '', $left['id'] ?? ''] <=> [$right['message_at'] ?? '', $right['created_at'] ?? '', $right['id'] ?? '']);
         $cursorAt = $updatedAfter;
         $cursorId = $updatedAfterId;
         foreach ($rows as $row) {
@@ -718,7 +754,7 @@ final class WhatsAppApi extends BaseService
                 $messages = $this->extractWebhookMessages($value);
                 foreach ($messages as $message) {
                     $isEcho = in_array($field, ['smb_message_echoes', 'message_echoes'], true);
-                    $direction = $isEcho ? 'outbound' : ($field === 'history' ? $this->historyMessageDirection($message, $settings) : 'inbound');
+                    $direction = $isEcho ? 'outbound' : $this->webhookMessageDirection($message, $settings);
                     $contactWaId = $direction === 'outbound'
                         ? trim((string) ($message['to'] ?? $message['recipient_id'] ?? ''))
                         : trim((string) ($message['from'] ?? ''));
@@ -726,7 +762,15 @@ final class WhatsAppApi extends BaseService
                         $contactWaId = trim((string) ($message['from'] ?? ''));
                     }
                     $profileName = $profiles[$contactWaId] ?? null;
-                    $this->handleWebhookMessage($message, $contactWaId, $profileName, $settings, $direction, $field === 'messages');
+                    $this->handleWebhookMessage(
+                        $message,
+                        $contactWaId,
+                        $profileName,
+                        $settings,
+                        $direction,
+                        $field === 'messages' && $direction === 'inbound',
+                        in_array($field, ['messages', 'history', 'smb_message_echoes', 'message_echoes'], true)
+                    );
                     $processed++;
                 }
             }
@@ -1157,7 +1201,7 @@ final class WhatsAppApi extends BaseService
         return array_values($messages);
     }
 
-    private function historyMessageDirection(array $message, ?array $settings): string
+    private function webhookMessageDirection(array $message, ?array $settings): string
     {
         $direction = strtolower(trim((string) ($message['direction'] ?? '')));
         if (in_array($direction, ['inbound', 'incoming'], true)) return 'inbound';
@@ -1170,7 +1214,7 @@ final class WhatsAppApi extends BaseService
         return 'inbound';
     }
 
-    private function handleWebhookMessage(array $message, string $contactWaId, ?string $profileName, ?array $settings, string $direction, bool $isLiveInbound): void
+    private function handleWebhookMessage(array $message, string $contactWaId, ?string $profileName, ?array $settings, string $direction, bool $isLiveInbound, bool $shouldDownloadMedia): void
     {
         $contactWaId = preg_replace('/\D+/', '', $contactWaId) ?: '';
         $messageId = trim((string) ($message['id'] ?? $message['message_id'] ?? ''));
@@ -1183,7 +1227,7 @@ final class WhatsAppApi extends BaseService
         elseif (in_array($type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
             $media = is_array($message[$type] ?? null) ? $message[$type] : [];
             $mediaId = $this->stringOrNull($media['id'] ?? null); $mime = $this->stringOrNull($media['mime_type'] ?? null); $caption = $this->stringOrNull($media['caption'] ?? null); $fileName = $this->stringOrNull($media['filename'] ?? null);
-            if ($isLiveInbound && $mediaId !== null) $localUrl = $this->downloadMedia($mediaId, $mime ?? 'application/octet-stream', $fileName ?? ($type . '-' . $messageId));
+            if ($shouldDownloadMedia && $mediaId !== null) $localUrl = $this->downloadMedia($mediaId, $mime ?? 'application/octet-stream', $fileName ?? ($type . '-' . $messageId));
             $text = $caption;
         } elseif ($type === 'interactive') {
             $interactive = is_array($message['interactive'] ?? null) ? $message['interactive'] : [];
