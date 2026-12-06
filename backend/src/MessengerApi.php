@@ -121,9 +121,16 @@ final class MessengerApi extends BaseService
         $this->ensureTables();
         $settings = $this->requireConfiguredSettings(true);
         $pageId = (string) $settings['page_id'];
-        $this->graphRequest('POST', '/' . rawurlencode($pageId) . '/subscribed_apps', null, $settings, [
-            'subscribed_fields' => implode(',', self::SUBSCRIBED_FIELDS),
-        ]);
+        $failedFields = [];
+        foreach (self::SUBSCRIBED_FIELDS as $field) {
+            try {
+                $this->graphRequest('POST', '/' . rawurlencode($pageId) . '/subscribed_apps', null, $settings, [
+                    'subscribed_fields' => $field,
+                ]);
+            } catch (\Throwable $exception) {
+                $failedFields[$field] = trim((string) preg_replace('/\s+/', ' ', $exception->getMessage())) ?: 'Meta rejected this webhook field.';
+            }
+        }
         $subscription = $this->subscriptionState($settings);
         $this->database->execute(
             'UPDATE messenger_settings SET subscribed = :subscribed, subscribed_fields = :fields, updated_at = :updated WHERE id = :id',
@@ -134,7 +141,7 @@ final class MessengerApi extends BaseService
                 ':id' => self::SETTINGS_ID,
             ]
         );
-        return ['ok' => true, 'subscribed' => $subscription['subscribed'], 'subscribedFields' => $subscription['fields']];
+        return ['ok' => true, 'subscribed' => $subscription['subscribed'], 'subscribedFields' => $subscription['fields'], 'failedFields' => $failedFields];
     }
 
     public function fetchMessengerProfile(array $params = []): array

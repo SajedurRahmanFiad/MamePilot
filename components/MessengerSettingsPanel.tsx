@@ -83,7 +83,13 @@ const MessengerSettingsPanel: React.FC = () => {
     try {
       const result = await subscribePage.mutateAsync();
       console.log('[Messenger] Subscribe result:', result);
-      toast.update(toastId, result.subscribed ? 'Page message delivery is active.' : 'Page messages could not be turned on. Check the saved details and try again.', result.subscribed ? 'success' : 'error');
+      const failedFields = Object.keys(result.failedFields || {});
+      if (failedFields.length) {
+        const detail = failedFields.map((field) => `${field}: ${result.failedFields?.[field]}`).join(' ');
+        toast.update(toastId, `${result.subscribed ? 'Page messages are partly active.' : 'Page messages could not be turned on.'} Meta rejected: ${failedFields.join(', ')}. ${detail}`, result.subscribed ? 'warning' : 'error');
+      } else {
+        toast.update(toastId, result.subscribed ? 'Page message delivery is active.' : 'Page messages could not be turned on. Check the saved details and try again.', result.subscribed ? 'success' : 'error');
+      }
     } catch (subscribeError) {
       console.error('[Messenger] Subscribe failed:', subscribeError);
       toast.update(toastId, subscribeError instanceof Error ? subscribeError.message : 'Could not turn on Page messages. Check the saved details and try again.', 'error');

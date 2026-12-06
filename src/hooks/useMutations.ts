@@ -3168,7 +3168,7 @@ export function useSendWhatsAppMessage(): UseMutationResult<WhatsAppMessage, Err
   return useMutation({ mutationFn: sendWhatsAppMessage, onSuccess: (_data, variables) => { queryClient.invalidateQueries({ queryKey: ['whatsapp', 'contacts'] }); queryClient.invalidateQueries({ queryKey: ['whatsapp', 'messages', variables.contactId] }); } });
 }
 
-export function useSendWhatsAppMediaMessage(): UseMutationResult<WhatsAppMessage, Error, { contactId: string; dataUrl: string; fileName: string; mimeType: string; caption?: string }, unknown> {
+export function useSendWhatsAppMediaMessage(): UseMutationResult<WhatsAppMessage, Error, { contactId: string; dataUrl: string; fileName: string; mimeType: string; caption?: string; voice?: boolean }, unknown> {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn: sendWhatsAppMediaMessage, onSuccess: (_data, variables) => { queryClient.invalidateQueries({ queryKey: ['whatsapp', 'contacts'] }); queryClient.invalidateQueries({ queryKey: ['whatsapp', 'messages', variables.contactId] }); } });
 }

@@ -11,12 +11,14 @@ import {
   Info,
   Loader2,
   MessageSquare,
+  Mic,
   Paperclip,
   RefreshCw,
   Search,
   Send,
   Settings,
   Smile,
+  Square,
   X,
 } from 'lucide-react';
 import type { WhatsAppContact, WhatsAppMessage } from '../types';
@@ -34,9 +36,11 @@ import { useToastNotifications } from '../src/contexts/ToastContext';
 import { useCapabilities } from '../src/hooks/useCapabilities';
 import { getBusinessTerminology } from '../src/utils/businessMode';
 import { formatDate } from '../utils';
+import { createWhatsAppVoiceRecorder } from '../src/utils/whatsappVoiceRecorder';
 
 type ContactFilter = 'all' | 'unread';
 type WhatsAppTemplate = { id: string; name: string; language: string; status: string; category: string; components?: any[] };
+type QueuedAttachment = { id: string; file: File; dataUrl: string; voice?: boolean };
 const CONTACT_PAGE_SIZE = 50;
 const ATTACHMENT_MIME_TYPES = new Set([
   'image/jpeg', 'image/png', 'video/mp4', 'video/3gpp',
@@ -147,7 +151,7 @@ const MessageContent: React.FC<{ message: WhatsAppMessage }> = ({ message }) => 
     );
   }
   if (type === 'template') return <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">Saved message</p>;
-  return <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.text || message.caption || `[${type}]`}</p>;
+  return <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.text || message.caption || (type === 'unsupported' || type === 'unknown' ? 'This WhatsApp message type is not supported in the inbox yet.' : `[${type}]`)}</p>;
 };
 
 const MessageBubble: React.FC<{ message: WhatsAppMessage }> = ({ message }) => {
@@ -244,12 +248,17 @@ const WhatsApp: React.FC = () => {
   const [text, setText] = useState('');
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showEmojiMenu, setShowEmojiMenu] = useState(false);
+  const [selectedAttachments, setSelectedAttachments] = useState<QueuedAttachment[]>([]);
+  const [recording, setRecording] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showLeadPanel, setShowLeadPanel] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recorderStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const shouldStickToBottom = useRef(true);
   const previousContactId = useRef<string | null>(null);
 
@@ -275,10 +284,22 @@ const WhatsApp: React.FC = () => {
   const markSuggestionSent = useMarkLeadSuggestionSent();
   const sending = sendText.isPending || sendMedia.isPending || sendTemplate.isPending;
 
+  useEffect(() => () => { recorderStreamRef.current?.getTracks().forEach((track) => track.stop()); }, []);
+
   useEffect(() => {
     const container = messagesRef.current;
     if (!container) return;
     const contactChanged = previousContactId.current !== selectedContactId;
+    if (contactChanged) {
+      setSelectedAttachments([]);
+      if (recorderRef.current?.state === 'recording') {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+        recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+        recorderStreamRef.current = null;
+        setRecording(false);
+      }
+    }
     if (contactChanged || shouldStickToBottom.current) container.scrollTop = container.scrollHeight;
     previousContactId.current = selectedContactId;
   }, [selectedContactId, messages.length, messages[messages.length - 1]?.status]);
@@ -295,12 +316,40 @@ const WhatsApp: React.FC = () => {
 
   const submitText = async () => {
     const body = text.trim();
-    if (!selectedContactId || !body || sendText.isPending) return;
-    try {
-      await sendText.mutateAsync({ contactId: selectedContactId, text: body });
-      setText(''); shouldStickToBottom.current = true;
-    } catch (error) {
-      toast.error(friendlyError(error, 'Could not send the message. Please try again.'));
+    if (!selectedContactId || sending) return;
+    if (selectedAttachments.length === 0) {
+      if (!body) return;
+      try {
+        await sendText.mutateAsync({ contactId: selectedContactId, text: body });
+        setText(''); shouldStickToBottom.current = true;
+      } catch (error) {
+        toast.error(friendlyError(error, 'Could not send the message. Please try again.'));
+      }
+      return;
+    }
+
+    let remainingText = body;
+    for (const attachment of selectedAttachments) {
+      const mimeType = attachmentMimeType(attachment.file);
+      const supportsCaption = mimeType.startsWith('image/') || mimeType.startsWith('video/') || !mimeType.startsWith('audio/');
+      const caption = remainingText && supportsCaption ? remainingText : '';
+      try {
+        await sendMedia.mutateAsync({ contactId: selectedContactId, dataUrl: attachment.dataUrl, fileName: attachment.file.name, mimeType, caption, voice: Boolean(attachment.voice) });
+        setSelectedAttachments((current) => current.filter((item) => item.id !== attachment.id));
+        if (caption) { remainingText = ''; setText(''); }
+        shouldStickToBottom.current = true;
+      } catch (error) {
+        toast.error(friendlyError(error, 'Could not send the attachment. Please try again.'));
+        return;
+      }
+    }
+    if (remainingText) {
+      try {
+        await sendText.mutateAsync({ contactId: selectedContactId, text: remainingText });
+        setText(''); shouldStickToBottom.current = true;
+      } catch (error) {
+        toast.error(friendlyError(error, 'Could not send the message. Please try again.'));
+      }
     }
   };
   const sendSuggestedReply = async (suggestion: { id: string; text: string }) => {
@@ -309,22 +358,56 @@ const WhatsApp: React.FC = () => {
     await markSuggestionSent.mutateAsync({ suggestionId: suggestion.id });
   };
 
-  const selectFile = async (file: File | undefined) => {
+  const fileToDataUrl = (file: File) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = () => reject(new Error('Could not read the selected file.')); reader.readAsDataURL(file); });
+
+  const selectFiles = async (files: File[], voice = false) => {
     setShowAttachmentMenu(false);
-    if (!file || !selectedContactId) return;
-    const mimeType = attachmentMimeType(file);
-    if (!ATTACHMENT_MIME_TYPES.has(mimeType)) { toast.error('This file type is not supported by WhatsApp. Choose a JPG, PNG, MP4, 3GP, supported audio file, PDF, Office document, or text file.'); return; }
-    const maxBytes = mimeType.startsWith('image/') ? 5 * 1024 * 1024 : 16 * 1024 * 1024;
-    if (file.size > maxBytes) { toast.error(mimeType.startsWith('image/') ? 'WhatsApp images must be 5 MB or smaller.' : 'Attachments must be 16 MB or smaller in this inbox.'); return; }
+    if (!selectedContactId || files.length === 0) return;
+    if (selectedAttachments.length + files.length > 10) { toast.error('You can queue up to 10 attachments at a time.'); return; }
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result || '')); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
-      await sendMedia.mutateAsync({ contactId: selectedContactId, dataUrl, fileName: file.name, mimeType });
-      shouldStickToBottom.current = true;
+      const queued: QueuedAttachment[] = [];
+      for (const file of files) {
+        const mimeType = attachmentMimeType(file);
+        if (!ATTACHMENT_MIME_TYPES.has(mimeType)) { toast.error(`“${file.name}” is not a supported WhatsApp file type.`); continue; }
+        const maxBytes = mimeType.startsWith('image/') ? 5 * 1024 * 1024 : 16 * 1024 * 1024;
+        if (file.size > maxBytes) { toast.error(mimeType.startsWith('image/') ? `“${file.name}” is over the 5 MB image limit.` : `“${file.name}” is over the 16 MB attachment limit.`); continue; }
+        queued.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, dataUrl: await fileToDataUrl(file), voice });
+        voice = false;
+      }
+      if (queued.length) setSelectedAttachments((current) => [...current, ...queued]);
     } catch (error) {
-      toast.error(friendlyError(error, 'Could not send the attachment. Please try again.'));
-    } finally {
-      if (imageInputRef.current) imageInputRef.current.value = '';
-      if (documentInputRef.current) documentInputRef.current.value = '';
+      toast.error(friendlyError(error, 'Could not prepare the attachment. Please choose it again.'));
+    }
+  };
+
+  const toggleRecording = async () => {
+    if (recording) { recorderRef.current?.stop(); setRecording(false); return; }
+    if (!selectedContactId || sending) return;
+    if (selectedAttachments.length >= 10) { toast.error('Remove an attachment before recording a voice message.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast.error('Voice recording is not supported in this browser.'); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorderStreamRef.current = stream;
+      audioChunksRef.current = [];
+      const recorder = createWhatsAppVoiceRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data.size > 0) audioChunksRef.current.push(event.data); };
+      recorder.onstop = async () => {
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/ogg' });
+        stream.getTracks().forEach((track) => track.stop());
+        recorderStreamRef.current = null;
+        audioChunksRef.current = [];
+        if (!blob.size) { toast.error('The voice recording was empty. Please record it again.'); return; }
+        const file = new File([blob], `voice-${Date.now()}.ogg`, { type: 'audio/ogg' });
+        try { await selectFiles([file], true); }
+        catch { toast.error('Could not prepare the voice recording for review.'); }
+      };
+      recorder.start();
+      setRecording(true);
+    } catch {
+      recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recorderStreamRef.current = null;
+      toast.error('Microphone access was not available.');
     }
   };
 
@@ -401,17 +484,19 @@ const WhatsApp: React.FC = () => {
       </div>
 
       <div className="relative shrink-0 border-t border-gray-200 bg-white px-3 py-2">
-        <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/amr,audio/mpeg,audio/mp4,audio/ogg" className="hidden" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectFile(file); }} />
-        <input ref={documentInputRef} type="file" accept="application/pdf,text/plain,text/csv,application/msword,application/vnd.ms-excel,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation" className="hidden" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; void selectFile(file); }} />
+        <input ref={imageInputRef} type="file" multiple accept="image/jpeg,image/png,video/mp4,video/3gpp,audio/aac,audio/amr,audio/mpeg,audio/mp4,audio/ogg" className="hidden" onChange={(event) => { const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ''; void selectFiles(files); }} />
+        <input ref={documentInputRef} type="file" multiple accept="application/pdf,text/plain,text/csv,application/msword,application/vnd.ms-excel,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation" className="hidden" onChange={(event) => { const files = Array.from(event.currentTarget.files || []); event.currentTarget.value = ''; void selectFiles(files); }} />
         {showAttachmentMenu && <div className="absolute bottom-16 left-3 z-20 w-48 rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl"><button onClick={() => imageInputRef.current?.click()} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><ImageIcon size={17} className="text-purple-500" />Photo, video or audio</button><button onClick={() => documentInputRef.current?.click()} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><FileText size={17} className="text-blue-500" />Document</button></div>}
         {showEmojiMenu && <div className="absolute bottom-16 left-12 z-20 grid w-64 grid-cols-6 gap-1 rounded-xl border border-gray-100 bg-white p-3 shadow-xl">{EMOJIS.map((emoji) => <button key={emoji} onClick={() => { setText((current) => current + emoji); setShowEmojiMenu(false); textareaRef.current?.focus(); }} className="rounded p-1 text-xl hover:bg-gray-100">{emoji}</button>)}</div>}
+        {selectedAttachments.length > 0 && <div className="mb-2 flex gap-2 overflow-x-auto pb-1">{selectedAttachments.map((attachment) => <div key={attachment.id} className="relative flex w-32 shrink-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-2">{attachment.voice || attachment.file.type.startsWith('audio/') ? <audio src={attachment.dataUrl} controls className="w-full" aria-label="Review voice message" /> : attachment.file.type.startsWith('image/') ? <img src={attachment.dataUrl} alt={attachment.file.name} className="h-20 w-full rounded-lg object-cover" /> : attachment.file.type.startsWith('video/') ? <video src={attachment.dataUrl} controls className="h-20 w-full rounded-lg object-cover" /> : <div className="flex h-20 items-center justify-center"><FileText size={28} className="text-blue-600" /></div>}<p className="mt-1 truncate pr-5 text-[11px] font-semibold text-gray-700">{attachment.voice ? 'Voice message' : attachment.file.name}</p><button type="button" onClick={() => setSelectedAttachments((current) => current.filter((item) => item.id !== attachment.id))} className="absolute right-1 top-1 rounded-full bg-white/95 p-1 text-gray-600 shadow hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${attachment.voice ? 'voice message' : attachment.file.name}`}><X size={14} /></button></div>)}</div>}
         <div className="flex items-end gap-2">
           <button disabled={sending} onClick={() => { setShowAttachmentMenu((value) => !value); setShowEmojiMenu(false); }} className="rounded-full p-2.5 text-gray-500 hover:bg-gray-100 disabled:opacity-50"><Paperclip size={19} /></button>
           <button disabled={sending} onClick={() => { setShowEmojiMenu((value) => !value); setShowAttachmentMenu(false); }} className="rounded-full p-2.5 text-gray-500 hover:bg-gray-100 disabled:opacity-50"><Smile size={19} /></button>
           <div className="flex min-h-10 min-w-0 flex-1 items-end rounded-2xl bg-gray-50 px-3 py-2 ring-1 ring-gray-100 focus-within:ring-emerald-300">
-            <textarea ref={textareaRef} rows={1} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitText(); } }} disabled={sending} placeholder="Type a message" className="max-h-[120px] min-h-5 w-full resize-none bg-transparent text-sm leading-5 outline-none disabled:opacity-50" />
+            <textarea ref={textareaRef} rows={1} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submitText(); } }} disabled={sending} placeholder={selectedAttachments.length ? 'Add a caption or message' : 'Type a message'} className="max-h-[120px] min-h-5 w-full resize-none bg-transparent text-sm leading-5 outline-none disabled:opacity-50" />
           </div>
-          <button onClick={submitText} disabled={!text.trim() || sending} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
+          <button type="button" onClick={toggleRecording} disabled={sending} aria-label={recording ? 'Stop recording voice message' : 'Record voice message'} title={recording ? 'Stop recording' : 'Record voice message'} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${recording ? 'bg-red-600 text-white animate-pulse' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'} disabled:opacity-50`}>{recording ? <Square size={17} fill="currentColor" /> : <Mic size={19} />}</button>
+          <button type="button" onClick={submitText} disabled={(!text.trim() && selectedAttachments.length === 0) || sending || recording} aria-label="Send message" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">{sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}</button>
         </div>
       </div>
     </div>

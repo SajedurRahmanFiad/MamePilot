@@ -644,6 +644,10 @@ final class WhatsAppApi extends BaseService
             throw new RuntimeException('WhatsApp does not support this file type. Choose a JPG, PNG, MP4, 3GP, supported audio file, PDF, Office document, or text file.');
         }
         $messageType = $allowedMediaTypes[$mime];
+        $isVoiceMessage = filter_var($params['voice'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if ($isVoiceMessage && ($messageType !== 'audio' || $mime !== 'audio/ogg')) {
+            throw new RuntimeException('WhatsApp voice messages must use the OGG audio format. Please record the voice message again.');
+        }
         $maxBytes = $messageType === 'image' ? 5 * 1024 * 1024 : self::MAX_MEDIA_BYTES;
         if (strlen($bytes) > $maxBytes) {
             $sizeLimit = $messageType === 'image' ? '5 MB for images' : '16 MB for attachments';
@@ -665,6 +669,10 @@ final class WhatsAppApi extends BaseService
                 'filename' => $messageType === 'document' ? $fileName : null,
             ], static fn($value): bool => $value !== null && $value !== ''),
         ];
+        if ($isVoiceMessage) {
+            $body['audio']['voice'] = true;
+            unset($body['audio']['caption']);
+        }
         $response = $this->graphRequest('POST', '/' . rawurlencode((string) $settings['phone_number_id']) . '/messages', $body, $settings);
         $messageId = (string) (($response['messages'][0]['id'] ?? '') ?: $this->uuid4());
         try {
@@ -1244,7 +1252,8 @@ final class WhatsAppApi extends BaseService
         if ($contactWaId === '' || $messageId === '') return;
         if ($this->database->fetchOne('SELECT id FROM whatsapp_messages WHERE wa_message_id = :id LIMIT 1', [':id' => $messageId]) !== null) return;
         $contact = $this->upsertInboundContact($contactWaId, $profileName);
-        $type = trim((string) ($message['type'] ?? 'text')) ?: 'text';
+        $type = strtolower(trim((string) ($message['type'] ?? 'text'))) ?: 'text';
+        if (in_array($type, ['unknown', 'unsupported'], true)) $type = 'unsupported';
         $text = null; $caption = null; $mediaId = null; $mime = null; $fileName = null; $localUrl = null;
         if ($type === 'text') $text = (string) ($message['text']['body'] ?? $message['body'] ?? '');
         elseif (in_array($type, ['image', 'video', 'audio', 'document', 'sticker'], true)) {
@@ -1259,7 +1268,15 @@ final class WhatsAppApi extends BaseService
         } elseif ($type === 'button') $text = (string) ($message['button']['text'] ?? '');
         elseif ($type === 'reaction') $text = 'Reaction ' . (string) ($message['reaction']['emoji'] ?? '');
         elseif ($type === 'location') $text = trim((string) (($message['location']['name'] ?? '') . ' ' . ($message['location']['address'] ?? '') . ' (' . ($message['location']['latitude'] ?? '') . ', ' . ($message['location']['longitude'] ?? '') . ')'));
-        else $text = json_encode($message[$type] ?? $message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        elseif ($type === 'unsupported') $text = !empty($message['original_message_id']) ? 'WhatsApp message update' : 'This WhatsApp message type is not supported in the inbox yet.';
+        elseif ($type === 'order') {
+            $order = is_array($message['order'] ?? null) ? $message['order'] : [];
+            $items = is_array($order['product_items'] ?? null) ? $order['product_items'] : [];
+            $text = 'Order message' . ($items !== [] ? ' (' . count($items) . ' item' . (count($items) === 1 ? '' : 's') . ')' : '');
+        } elseif ($type === 'system') {
+            $system = is_array($message['system'] ?? null) ? $message['system'] : [];
+            $text = trim((string) ($system['body'] ?? $system['type'] ?? 'WhatsApp account update'));
+        } else $text = 'This WhatsApp message type is not supported in the inbox yet.';
         $timestamp = (int) ($message['timestamp'] ?? $message['message_timestamp'] ?? time());
         $messageAt = gmdate('Y-m-d H:i:s', $timestamp > 0 ? $timestamp : time());
         $now = $this->database->nowUtc();
@@ -1365,6 +1382,10 @@ final class WhatsAppApi extends BaseService
     {
         $name = trim((string) ($row['name'] ?? '')) ?: trim((string) ($row['profile_name'] ?? '')) ?: (string) ($row['wa_id'] ?? 'Unknown contact');
         $preview = (string) ($row['last_message_preview'] ?? '');
+        $previewPayload = json_decode($preview, true);
+        if (is_array($previewPayload) && (array_key_exists('original_message_id', $previewPayload) || array_key_exists('raw_type', $previewPayload) || (($previewPayload['type'] ?? null) === 'unknown'))) {
+            $preview = !empty($previewPayload['original_message_id']) ? 'WhatsApp message update' : 'Unsupported WhatsApp message';
+        }
         if (($row['last_message_direction'] ?? '') === 'outbound' && $preview !== '') $preview = 'You: ' . $preview;
         return ['id' => (string) ($row['id'] ?? ''), 'waId' => (string) ($row['wa_id'] ?? ''), 'phoneNumber' => (string) ($row['phone_number'] ?? $row['wa_id'] ?? ''), 'name' => $name, 'profileName' => (string) ($row['profile_name'] ?? ''), 'unreadCount' => (int) ($row['unread_count'] ?? 0), 'lastMessagePreview' => $preview, 'lastMessageType' => (string) ($row['last_message_type'] ?? ''), 'lastMessageDirection' => (string) ($row['last_message_direction'] ?? ''), 'lastMessageAt' => $this->toIso($row['last_message_at'] ?? null), 'createdAt' => $this->toIso($row['created_at'] ?? null), 'updatedAt' => $this->toIso($row['updated_at'] ?? null)];
     }
@@ -1372,7 +1393,17 @@ final class WhatsAppApi extends BaseService
     /** @return array<string, mixed> */
     private function mapMessage(array $row): array
     {
-        return ['id' => (string) ($row['id'] ?? ''), 'waMessageId' => (string) ($row['wa_message_id'] ?? ''), 'contactId' => (string) ($row['contact_id'] ?? ''), 'direction' => (string) ($row['direction'] ?? ''), 'type' => (string) ($row['message_type'] ?? 'text'), 'text' => (string) ($row['message_text'] ?? ''), 'caption' => (string) ($row['caption'] ?? ''), 'mediaId' => (string) ($row['media_id'] ?? ''), 'mediaUrl' => (string) ($row['media_url'] ?? ''), 'mimeType' => (string) ($row['media_mime_type'] ?? ''), 'fileName' => (string) ($row['file_name'] ?? ''), 'status' => (string) ($row['status'] ?? ''), 'errorCode' => (string) ($row['error_code'] ?? ''), 'errorMessage' => (string) ($row['error_message'] ?? ''), 'messageAt' => $this->toIso($row['message_at'] ?? null), 'createdAt' => $this->toIso($row['created_at'] ?? null), 'updatedAt' => $this->toIso($row['updated_at'] ?? null)];
+        $type = strtolower(trim((string) ($row['message_type'] ?? 'text'))) ?: 'text';
+        $text = (string) ($row['message_text'] ?? '');
+        $decodedText = json_decode($text, true);
+        $isMetadataText = is_array($decodedText) && (array_key_exists('original_message_id', $decodedText) || array_key_exists('raw_type', $decodedText) || (($decodedText['type'] ?? null) === 'unknown'));
+        if ($type === 'unknown' || $type === 'unsupported') {
+            $type = 'unsupported';
+            $text = $isMetadataText && !empty($decodedText['original_message_id']) ? 'WhatsApp message update' : 'This WhatsApp message type is not supported in the inbox yet.';
+        } elseif ($isMetadataText) {
+            $text = !empty($decodedText['original_message_id']) ? 'WhatsApp message update' : 'This WhatsApp message type is not supported in the inbox yet.';
+        }
+        return ['id' => (string) ($row['id'] ?? ''), 'waMessageId' => (string) ($row['wa_message_id'] ?? ''), 'contactId' => (string) ($row['contact_id'] ?? ''), 'direction' => (string) ($row['direction'] ?? ''), 'type' => $type, 'text' => $text, 'caption' => (string) ($row['caption'] ?? ''), 'mediaId' => (string) ($row['media_id'] ?? ''), 'mediaUrl' => (string) ($row['media_url'] ?? ''), 'mimeType' => (string) ($row['media_mime_type'] ?? ''), 'fileName' => (string) ($row['file_name'] ?? ''), 'status' => (string) ($row['status'] ?? ''), 'errorCode' => (string) ($row['error_code'] ?? ''), 'errorMessage' => (string) ($row['error_message'] ?? ''), 'messageAt' => $this->toIso($row['message_at'] ?? null), 'createdAt' => $this->toIso($row['created_at'] ?? null), 'updatedAt' => $this->toIso($row['updated_at'] ?? null)];
     }
 
     private function preview(string $text): string

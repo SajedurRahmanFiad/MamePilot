@@ -18,6 +18,7 @@ import {
   Send,
   Settings,
   Smile,
+  Square,
   ThumbsUp,
   X,
 } from 'lucide-react';
@@ -215,6 +216,16 @@ const MessengerPage: React.FC = () => {
   useEffect(() => { const contactId = searchParams.get('contactId'); if (contactId) setSelectedId(contactId); }, [searchParams]);
   useEffect(() => { if (selectedId && searchParams.get('contactId') !== selectedId) setSearchParams({ contactId: selectedId }, { replace: true }); }, [selectedId, searchParams, setSearchParams]);
   useEffect(() => { setContactPage(1); }, [debouncedSearch, filter]);
+  useEffect(() => {
+    setSelectedAttachment(null);
+    if (recorderRef.current?.state === 'recording') {
+      recorderRef.current.onstop = null;
+      recorderRef.current.stop();
+      recorderStreamRef.current?.getTracks().forEach((track) => track.stop());
+      recorderStreamRef.current = null;
+      setRecording(false);
+    }
+  }, [selectedId]);
   useEffect(() => { if (!selectedId && contacts.length > 0) setSelectedId(contacts[0].id); }, [contacts, selectedId]);
   useEffect(() => { if (selectedId && selectedContact?.unreadCount && document.hasFocus()) markRead.mutate(selectedId); }, [selectedId, selectedContact?.unreadCount]);
   useEffect(() => { const clearOnFocus = () => { if (selectedId && selectedContact?.unreadCount) markRead.mutate(selectedId); }; window.addEventListener('focus', clearOnFocus); return () => window.removeEventListener('focus', clearOnFocus); }, [selectedId, selectedContact?.unreadCount]);
@@ -308,7 +319,18 @@ const MessengerPage: React.FC = () => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); recorderStreamRef.current = stream; audioChunksRef.current = [];
       const recorder = new MediaRecorder(stream); recorderRef.current = recorder;
       recorder.ondataavailable = (event) => { if (event.data.size > 0) audioChunksRef.current.push(event.data); };
-      recorder.onstop = async () => { const mimeType = (recorder.mimeType || 'audio/webm').split(';')[0]; const blob = new Blob(audioChunksRef.current, { type: mimeType }); stream.getTracks().forEach((track) => track.stop()); recorderStreamRef.current = null; const file = new File([blob], `voice-${Date.now()}.webm`, { type: mimeType }); await sendFile(file, await fileToDataUrl(file)); };
+      recorder.onstop = async () => {
+        const mimeType = (recorder.mimeType || 'audio/webm').split(';')[0];
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        stream.getTracks().forEach((track) => track.stop());
+        recorderStreamRef.current = null;
+        audioChunksRef.current = [];
+        if (blob.size === 0) { toast.error('The voice recording was empty. Please try again.'); return; }
+        const extension = mimeType === 'audio/mp4' ? 'm4a' : mimeType === 'audio/ogg' ? 'ogg' : 'webm';
+        const file = new File([blob], `voice-${Date.now()}.${extension}`, { type: mimeType });
+        try { setSelectedAttachment({ file, dataUrl: await fileToDataUrl(file) }); }
+        catch { toast.error('Could not prepare the voice recording for review.'); }
+      };
       recorder.start(); setRecording(true);
     } catch { toast.error('Microphone access was not available.'); }
   };
@@ -337,12 +359,19 @@ const MessengerPage: React.FC = () => {
           </div>
           <footer className="shrink-0 border-t border-gray-100 bg-white px-2 pb-3 pt-2 sm:px-4">
             {replyingTo && <div className="mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-xl bg-gray-50 px-3 py-2"><div className="min-w-0 flex-1 border-l-2 border-[#0866ff] pl-3"><p className="text-xs font-black text-[#0866ff]">Replying to {replyingTo.direction === 'outbound' ? 'your Page' : selectedContact.name}</p><p className="truncate text-xs text-gray-500">{replyingTo.text || replyingTo.fileName || replyingTo.type}</p></div><button type="button" onClick={() => setReplyingTo(null)} className="rounded-full p-1.5 hover:bg-gray-200"><X size={15} /></button></div>}
-            {selectedAttachment && <div className="mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50/60 p-2.5"><div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white">{selectedAttachment.file.type.startsWith('image/') ? <img src={selectedAttachment.dataUrl} alt={selectedAttachment.file.name} className="h-full w-full object-cover" /> : selectedAttachment.file.type.startsWith('video/') ? <video src={selectedAttachment.dataUrl} className="h-full w-full object-cover" /> : <FileText className="text-[#0866ff]" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-gray-800">{selectedAttachment.file.name}</p><p className="text-xs text-gray-500">Ready to send</p></div><button type="button" onClick={() => setSelectedAttachment(null)} className="rounded-full p-2 text-gray-500 hover:bg-white" aria-label="Remove attachment"><X size={17} /></button><button type="button" disabled={busy} onClick={() => sendFile(selectedAttachment.file, selectedAttachment.dataUrl)} className="rounded-full bg-[#0866ff] p-2.5 text-white hover:bg-blue-700 disabled:opacity-40" aria-label="Send attachment"><Send size={18} fill="currentColor" /></button></div>}
+            {selectedAttachment && <div className="mx-auto mb-2 flex max-w-3xl items-center gap-3 rounded-2xl border border-blue-100 bg-blue-50/60 p-2.5">
+              {selectedAttachment.file.type.startsWith('audio/') ? <audio src={selectedAttachment.dataUrl} controls className="min-w-0 flex-1" aria-label="Review voice recording" /> : <>
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white">{selectedAttachment.file.type.startsWith('image/') ? <img src={selectedAttachment.dataUrl} alt={selectedAttachment.file.name} className="h-full w-full object-cover" /> : selectedAttachment.file.type.startsWith('video/') ? <video src={selectedAttachment.dataUrl} className="h-full w-full object-cover" /> : <FileText className="text-[#0866ff]" />}</div>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-gray-800">{selectedAttachment.file.name}</p><p className="text-xs text-gray-500">Ready to send</p></div>
+              </>}
+              <button type="button" onClick={() => setSelectedAttachment(null)} className="rounded-full p-2 text-gray-500 hover:bg-white" aria-label="Delete voice recording or remove attachment"><X size={17} /></button>
+              <button type="button" disabled={busy} onClick={() => sendFile(selectedAttachment.file, selectedAttachment.dataUrl)} className="rounded-full bg-[#0866ff] p-2.5 text-white hover:bg-blue-700 disabled:opacity-40" aria-label="Send attachment"><Send size={18} fill="currentColor" /></button>
+            </div>}
             <div className="relative mx-auto flex max-w-3xl items-end gap-1.5">
               <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(event) => handleFiles(event.target.files)} accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.zip,.txt" />
               <div className="relative"><button type="button" disabled={!selectedContact.canReply || busy} onClick={() => setMoreOpen((value) => !value)} className="rounded-full p-2.5 text-[#0866ff] hover:bg-blue-50 disabled:opacity-40"><Plus size={22} /></button>{moreOpen && <div className="absolute bottom-full left-0 z-30 mb-2 w-52 rounded-2xl border border-gray-100 bg-white p-2 shadow-xl"><button type="button" onClick={() => { fileInputRef.current?.click(); setMoreOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold hover:bg-gray-50"><Paperclip size={18} className="text-[#0866ff]" /> Add attachment</button><button type="button" onClick={() => { setChoicesOpen(true); setMoreOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold hover:bg-gray-50"><MoreHorizontal size={18} className="text-[#0866ff]" /> Reply choices</button><button type="button" onClick={() => { setCardOpen(true); setMoreOpen(false); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold hover:bg-gray-50"><ImageIcon size={18} className="text-[#0866ff]" /> Share a card</button></div>}</div>
               <button type="button" disabled={!selectedContact.canReply || busy} onClick={() => fileInputRef.current?.click()} className="hidden rounded-full p-2.5 text-[#0866ff] hover:bg-blue-50 disabled:opacity-40 sm:block"><ImageIcon size={21} /></button>
-              <button type="button" disabled={!selectedContact.canReply || busy} onClick={toggleRecording} className={`rounded-full p-2.5 hover:bg-blue-50 disabled:opacity-40 ${recording ? 'animate-pulse bg-red-50 text-red-600' : 'text-[#0866ff]'}`}><Mic size={21} /></button>
+              <button type="button" disabled={!selectedContact.canReply || busy} onClick={toggleRecording} aria-label={recording ? 'Stop recording voice message' : 'Record voice message'} title={recording ? 'Stop recording' : 'Record voice message'} className={`rounded-full p-2.5 hover:bg-blue-50 disabled:opacity-40 ${recording ? 'animate-pulse bg-red-50 text-red-600' : 'text-[#0866ff]'}`}>{recording ? <Square size={18} fill="currentColor" /> : <Mic size={21} />}</button>
               <div className="relative flex min-h-10 min-w-0 flex-1 items-end rounded-[22px] bg-[#f0f2f5] px-3"><textarea value={draft} disabled={!selectedContact.canReply || busy} onChange={(event) => { setDraft(event.target.value); notifyTyping(); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); handleSendText(); } }} rows={1} className="max-h-32 min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-5 outline-none disabled:cursor-not-allowed" placeholder={selectedContact.canReply ? 'Aa' : 'Waiting for customer'} /><button type="button" disabled={!selectedContact.canReply} onClick={() => setEmojiOpen((value) => !value)} className="mb-1 rounded-full p-1.5 text-[#0866ff] hover:bg-blue-100 disabled:opacity-30"><Smile size={20} /></button>{emojiOpen && <div className="absolute bottom-full right-0 z-30 mb-2 grid w-56 grid-cols-6 gap-1 rounded-2xl border border-gray-100 bg-white p-3 shadow-xl">{EMOJIS.map((emoji) => <button key={emoji} type="button" onClick={() => { setDraft((current) => current + emoji); notifyTyping(); }} className="rounded-lg p-1 text-xl hover:bg-gray-100">{emoji}</button>)}</div>}</div>
               {draft.trim() ? <button type="button" disabled={busy || !selectedContact.canReply} onClick={() => handleSendText()} className="rounded-full p-2.5 text-[#0866ff] hover:bg-blue-50 disabled:opacity-40">{sendText.isPending ? <Loader2 size={22} className="animate-spin" /> : <Send size={22} fill="currentColor" />}</button> : <button type="button" disabled={busy || !selectedContact.canReply} onClick={() => handleSendText('👍')} className="rounded-full p-2.5 text-[#0866ff] hover:bg-blue-50 disabled:opacity-40"><ThumbsUp size={22} fill="currentColor" /></button>}
             </div>

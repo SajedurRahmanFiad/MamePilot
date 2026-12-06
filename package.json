@@ -1,7 +1,7 @@
 {
   "name": "mamepilot",
   "private": true,
-  "version": "0.4.88",
+  "version": "0.4.89",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -34,6 +34,7 @@
     "bcryptjs": "^2.4.3",
     "fflate": "^0.8.2",
     "lucide-react": "^0.563.0",
+    "opus-media-recorder": "^0.8.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-router-dom": "^7.13.0",
