@@ -411,7 +411,9 @@ const AdminSubscriptions: React.FC = () => {
         </div>
         <div className="mx-auto mt-6 max-w-lg">
           <Button
-            onClick={startCheckout}
+            onClick={() => {
+              void startCheckout();
+            }}
             variant="primary"
             size="lg"
             disabled={selectedAmount <= 0 || checkoutMutation.isPending}
