@@ -20,7 +20,7 @@ import { useRolePermissions } from '../src/hooks/useRolePermissions';
 import { formatDateTimeParts, getTodayDate, sanitizePhoneInput } from '../utils';
 import { buildOrderPageSnapshot, getGlobalCompanyPage, normalizeCompanyPage, normalizeCompanySettings } from '../src/utils/companyPages';
 import { saveOrderFormDraft, restoreOrderFormDraft } from '../src/utils/formDraft';
-import { buildHistoryBackState } from '../src/utils/navigation';
+import { buildHistoryBackState, getPreservedRouteState } from '../src/utils/navigation';
 
 type CustomerSearchOption = Pick<Customer, 'id' | 'name'> & Partial<Customer>;
 type SofaCoverItemType = NonNullable<OrderItem['sofaCoverType']>;
@@ -1049,7 +1049,11 @@ const OrderForm: React.FC = () => {
         await updateMutation.mutateAsync({ id: id!, updates: orderData });
         toast.success('Order updated successfully');
         queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-        navigate('/orders');
+        const returnRoute = getPreservedRouteState(location.state).from || '/orders';
+        navigate(`/orders/${id}`, {
+          replace: true,
+          state: { from: returnRoute, backMode: 'route', refreshOrdersOnBack: true },
+        });
       } else {
         const createdOrder = await createMutation.mutateAsync(orderData as any);
         toast.success('Order created successfully');

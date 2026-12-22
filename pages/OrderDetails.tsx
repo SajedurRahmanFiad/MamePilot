@@ -2433,7 +2433,13 @@ const OrderDetails: React.FC = () => {
                     )}
                     <div className="md:hidden border-t my-1"></div>
                     {canEditCurrentOrder && (
-                      <button onClick={() => navigate(`/orders/edit/${order.id}`)} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
+                      <button onClick={() => {
+                        const returnState = getPreservedRouteState(location.state);
+                        navigate(`/orders/edit/${order.id}`, {
+                          replace: true,
+                          state: { ...returnState, from: returnState.from || '/orders', backMode: 'route' },
+                        });
+                      }} className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 flex items-center gap-2 font-bold text-gray-700">
                         {ICONS.Edit} Edit Order
                       </button>
                     )}
