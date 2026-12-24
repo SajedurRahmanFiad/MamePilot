@@ -8,6 +8,35 @@ use RuntimeException;
 
 final class OperationsApi extends BaseService
 {
+    /**
+     * True only while CourierApi is applying a webhook or polling result.
+     *
+     * @var bool
+     */
+    private bool $courierSystemUpdate = false;
+
+    /**
+     * Apply an order update driven by courier automation instead of by a person
+     * in the UI.
+     *
+     * Courier results legitimately move an order through states a human editor
+     * is not allowed to touch (Courier assigned -> Completed, for example), so
+     * assertUserCanEditOrder() must not reject them. The flag is held on this
+     * instance rather than passed in the payload so an API caller cannot forge
+     * it to edit an order that is already finalised.
+     *
+     * @param array<string, mixed> $params
+     */
+    public function updateOrderAsSystem(array $params): ?array
+    {
+        $this->courierSystemUpdate = true;
+        try {
+            return $this->updateOrder($params);
+        } finally {
+            $this->courierSystemUpdate = false;
+        }
+    }
+
     private function isSofaCoverBusinessMode(): bool
     {
         if (!$this->tableExists('app_capability_settings')) return false;
@@ -1322,6 +1351,15 @@ final class OperationsApi extends BaseService
      */
     private function assertUserCanEditOrder(array $user, array $row): void
     {
+        // Courier webhooks and status polling are not people editing an order:
+        // they report what the courier already did. Without this the whole
+        // courier path was dead in general-retail mode, because "Courier
+        // assigned" is not in the editable list below, so every delivery
+        // confirmation was rejected with ACTION_NOT_COMPLETED.
+        if ($this->courierSystemUpdate) {
+            return;
+        }
+
         $role = (string) ($user['role'] ?? '');
         $createdBy = (string) ($row['created_by'] ?? '');
         $status = (string) ($row['status'] ?? '');

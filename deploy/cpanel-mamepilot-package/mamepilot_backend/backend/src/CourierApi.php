@@ -52,7 +52,7 @@ final class CourierApi extends BaseService
         $_SERVER['Authorization'] = $headerValue;
 
         try {
-            return $this->operations->updateOrder($params);
+            return $this->operations->updateOrderAsSystem($params);
         } finally {
             if ($previousAuthorization !== null) {
                 $_SERVER['HTTP_AUTHORIZATION'] = $previousAuthorization;
@@ -1722,19 +1722,32 @@ final class CourierApi extends BaseService
                 $updates['history']['picked'] = $updates['history']['picked'] ?? ('Marked picked automatically from Steadfast delivery status "' . $statusInfo['rawStatus'] . '" on ' . gmdate('c'));
             }
 
-            $this->attachSyncedCharge(
-                $updates,
-                'steadfast',
-                is_array($details['data'] ?? null) ? $details['data'] : [],
-                (string) ($row['steadfast_consignment_id'] ?? ''),
-                (string) ($row['order_number'] ?? ''),
-                (string) $row['id'],
-                empty($statusInfo['collectsNothing']) ? null : 0.0
-            );
-            $this->updateOrderAsCourierSystem([
-                'id' => (string) $row['id'],
-                'updates' => $updates,
-            ]);
+            try {
+                $this->attachSyncedCharge(
+                    $updates,
+                    'steadfast',
+                    is_array($details['data'] ?? null) ? $details['data'] : [],
+                    (string) ($row['steadfast_consignment_id'] ?? ''),
+                    (string) ($row['order_number'] ?? ''),
+                    (string) $row['id'],
+                    empty($statusInfo['collectsNothing']) ? null : 0.0
+                );
+                $this->updateOrderAsCourierSystem([
+                    'id' => (string) $row['id'],
+                    'updates' => $updates,
+                ]);
+            } catch (\Throwable $exception) {
+                // One order that cannot be written must not abort the rest of
+                // the batch, otherwise a single bad row stops the whole heal.
+                $failed += 1;
+                error_log(sprintf(
+                    'Steadfast status sync skipped order %s (%s): %s',
+                    (string) $row['id'],
+                    (string) ($row['order_number'] ?? ''),
+                    $exception->getMessage()
+                ));
+                continue;
+            }
             $updated += 1;
         }
 
