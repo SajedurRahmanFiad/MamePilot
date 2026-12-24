@@ -1504,16 +1504,18 @@ final class CourierApi extends BaseService
 
         $collectsNothing = false;
         if ($normalized !== '') {
-            if ($normalized === 'partial_delivered') {
+            if (in_array($normalized, ['partial_delivered', 'partial_delivered_approval_pending'], true)) {
                 $status = 'Partially Delivered';
-            } elseif ($normalized === 'delivered') {
+            } elseif (in_array($normalized, ['delivered', 'delivered_approval_pending'], true)) {
                 $status = 'Delivered';
-            } elseif ($normalized === 'cancelled') {
+            } elseif (in_array($normalized, ['cancelled', 'cancelled_approval_pending'], true)) {
                 $status = 'Returned';
                 $collectsNothing = true;
             } elseif ($normalized === 'pending') {
                 $status = 'Picked';
             }
+            // hold, in_review, unknown and *_approval_pending for unknown
+            // outcomes carry no usable result: the order keeps its status.
         }
 
         return [
@@ -1639,7 +1641,7 @@ final class CourierApi extends BaseService
         $offset = max(0, min(1000000, (int) ($params['offset'] ?? 0)));
 
         $rows = $this->database->fetchAll(
-            "SELECT id, status, history, steadfast_consignment_id
+            "SELECT id, order_number, items, status, history, steadfast_consignment_id
              FROM orders
              WHERE deleted_at IS NULL
                AND steadfast_consignment_id IS NOT NULL
@@ -2792,19 +2794,10 @@ final class CourierApi extends BaseService
             $signatureHeader = trim((string) ($settings['carrybee_webhook_header'] ?? '')) ?: 'X-Carrybee-Webhook-Signature';
             $provided = $this->webhookHeader($headers, $signatureHeader);
         } elseif ($provider === 'steadfast') {
-            $authToken = trim((string) ($settings['steadfast_webhook_auth_token'] ?? ''));
-            $providedToken = preg_replace('/^Bearer\s+/i', '', $authorization) ?? '';
-            $providedSignature = strtolower(trim($this->webhookHeader($headers, 'X-Signature')));
-            $expectedSignature = $authToken === '' ? '' : hash_hmac('sha256', $rawBody, $authToken);
-            if (
-                $authToken === ''
-                || $providedToken === ''
-                || !hash_equals($authToken, trim($providedToken))
-                || $providedSignature === ''
-                || !hash_equals($expectedSignature, $providedSignature)
-            ) {
-                throw new RuntimeException('Invalid courier webhook signature.');
-            }
+            $this->verifySteadfastWebhook($rawBody, $headers, $settings);
+            // Steadfast verifies nothing else; never fall through to the
+            // shared header comparison below with unset $expected/$provided.
+            return;
         } elseif ($provider === 'paperfly') {
             $expected = trim((string) ($settings['paperfly_webhook_secret'] ?? ''));
             $provided = '';
@@ -2832,6 +2825,64 @@ final class CourierApi extends BaseService
         }
 
         if ($expected === '' || $provided === '' || !hash_equals($expected, trim($provided))) {
+            throw new RuntimeException('Invalid courier webhook signature.');
+        }
+    }
+
+    /** @param array<string, string> $headers @param array<string, mixed> $settings */
+    private function verifySteadfastWebhook(string $rawBody, array $headers, array $settings): void
+    {
+        // Steadfast does not sign its webhooks: their documentation lists only
+        // `Content-Type` and `Authorization: Bearer {token}` headers, where the
+        // token is the "Auth Token" configured in the Steadfast dashboard (their
+        // own example sends `Bearer {your_api_key}`). Requiring an `X-Signature`
+        // HMAC — as versions before v0.3.46 did — rejected every real event.
+        $expectedTokens = [];
+        foreach (['steadfast_webhook_auth_token', 'steadfast_api_key', 'steadfast_secret_key'] as $key) {
+            $value = trim((string) ($settings[$key] ?? ''));
+            if ($value !== '') {
+                $expectedTokens[$value] = true;
+            }
+        }
+        if ($expectedTokens === []) {
+            throw new RuntimeException('Invalid courier webhook signature.');
+        }
+        $expectedTokens = array_keys($expectedTokens);
+
+        $candidates = [];
+        $bearer = trim(preg_replace('/^Bearer\s+/i', '', $this->webhookHeader($headers, 'Authorization')) ?? '');
+        if ($bearer !== '') {
+            $candidates[] = $bearer;
+        }
+        // Some Steadfast installations/proxies do not preserve the
+        // Authorization header; accept the API credential aliases too.
+        foreach (['Api-Key', 'X-Api-Key', 'X-Steadfast-Api-Key', 'Secret-Key'] as $headerName) {
+            $candidate = trim($this->webhookHeader($headers, $headerName));
+            if ($candidate !== '') {
+                $candidates[] = $candidate;
+            }
+        }
+
+        $matchedToken = '';
+        foreach ($candidates as $candidate) {
+            foreach ($expectedTokens as $expectedToken) {
+                if (hash_equals($expectedToken, $candidate)) {
+                    $matchedToken = $expectedToken;
+                    break 2;
+                }
+            }
+        }
+        if ($matchedToken === '') {
+            throw new RuntimeException('Invalid courier webhook signature.');
+        }
+
+        // A signature is optional for Steadfast, but when one is sent it must
+        // be a valid HMAC of the raw body so the payload cannot be tampered.
+        $providedSignature = strtolower(trim($this->webhookHeader($headers, 'X-Signature')));
+        if (
+            $providedSignature !== ''
+            && !hash_equals(hash_hmac('sha256', $rawBody, $matchedToken), $providedSignature)
+        ) {
             throw new RuntimeException('Invalid courier webhook signature.');
         }
     }
@@ -3067,15 +3118,21 @@ final class CourierApi extends BaseService
             // the order. The order is flagged action-required instead, and
             // real status transitions are applied only from delivery_status
             // notifications. Exact status mapping:
-            //   delivered            → Delivered
-            //   partial_delivered    → Partially Delivered
-            //   pending              → Picked
-            //   cancelled            → Returned
-            // Everything else (e.g. in_review, delivered_approval_pending) is ignored.
+            //   delivered                        → Delivered
+            //   delivered_approval_pending       → Delivered
+            //   partial_delivered                → Partially Delivered
+            //   partial_delivered_approval_pending → Partially Delivered
+            //   pending                          → Picked
+            //   cancelled                        → Returned
+            //   cancelled_approval_pending       → Returned
+            // The *_approval_pending variants are the parcel's real outcome
+            // while the merchant still has to confirm it in the Steadfast
+            // portal, so they are applied instead of leaving the order stuck.
+            // Everything else (e.g. hold, in_review, unknown*) is ignored.
             if ($event === 'return_status') return null;
-            if ($status === 'cancelled') return 'Returned';
-            if ($status === 'delivered') return 'Delivered';
-            if ($status === 'partial_delivered') return 'Partially Delivered';
+            if (in_array($status, ['cancelled', 'cancelled_approval_pending'], true)) return 'Returned';
+            if (in_array($status, ['delivered', 'delivered_approval_pending'], true)) return 'Delivered';
+            if (in_array($status, ['partial_delivered', 'partial_delivered_approval_pending'], true)) return 'Partially Delivered';
             if ($status === 'pending') return 'Picked';
             return null;
         }

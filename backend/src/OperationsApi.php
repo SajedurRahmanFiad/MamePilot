@@ -11,6 +11,10 @@ final class OperationsApi extends BaseService
     private function isSofaCoverBusinessMode(): bool
     {
         if (!$this->tableExists('app_capability_settings')) return false;
+        // Guard the column as well as the table: on databases that have not run
+        // the business_mode migration yet this query threw PDOException 42S22
+        // and aborted every order update (including courier webhooks).
+        if (!$this->columnExists('app_capability_settings', 'business_mode')) return false;
         $row = $this->database->fetchOne('SELECT business_mode FROM app_capability_settings LIMIT 1');
         return trim((string) ($row['business_mode'] ?? '')) === 'sofa_cover';
     }

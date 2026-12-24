@@ -286,6 +286,25 @@ try {
         ['Secret-Key' => 'steadfast-test-secret-key']
     );
     courierWebhookAssert(empty($steadfastSecretResult['orderMatched']), 'Steadfast Secret-Key authentication was rejected or matched an unrelated order.');
+    // Steadfast documents only `Authorization: Bearer {api key}` — it never
+    // signs the body — so a token-only request must be accepted...
+    $steadfastBearerOnly = $courier->handleWebhook(
+        'steadfast',
+        $minimalPayload,
+        ['Authorization' => 'Bearer steadfast-test-api-key']
+    );
+    courierWebhookAssert(
+        ($steadfastBearerOnly['status'] ?? '') === 'success',
+        'Steadfast bearer-only webhook (no X-Signature) was rejected.'
+    );
+    // ...while a signature that is present but wrong must still be refused.
+    expectCourierWebhookSignatureFailure(
+        fn() => $courier->handleWebhook('steadfast', $minimalPayload, [
+            'Authorization' => 'Bearer steadfast-test-api-key',
+            'X-Signature' => 'not-a-real-hmac',
+        ]),
+        'steadfast'
+    );
     expectCourierWebhookSignatureFailure(
         fn() => $courier->handleWebhook('pathao', $minimalPayload, ['X-PATHAO-Signature' => 'wrong']),
         'pathao'
@@ -594,7 +613,7 @@ try {
         'delivery_charge' => 0,
         'updated_at' => '2026-08-03 14:00:00',
     ]), $steadfastHeaders);
-    courierWebhookAssert(courierWebhookOrderStatus($database, $steadfastCancelledId) === 'Cancelled', 'Steadfast cancelled did not map to Cancelled.');
+    courierWebhookAssert(courierWebhookOrderStatus($database, $steadfastCancelledId) === 'Returned', 'Steadfast cancelled did not map to Returned.');
     courierWebhookAssert(
         courierWebhookPayment($database, $steadfastCancelledId) === null,
         'Steadfast cancelled webhook booked the COD amount as automatic courier income.'
@@ -821,8 +840,8 @@ try {
         'updated_at' => '2026-08-03 15:00:00',
     ]), $steadfastHeaders);
     courierWebhookAssert(
-        courierWebhookOrderStatus($database, $cancelFeeOnId) === 'Cancelled',
-        'Fee-carrying Steadfast cancelled did not map to Cancelled.'
+        courierWebhookOrderStatus($database, $cancelFeeOnId) === 'Returned',
+        'Fee-carrying Steadfast cancelled did not map to Returned.'
     );
     courierWebhookAssert(
         courierWebhookPayment($database, $cancelFeeOnId) === null,
@@ -850,8 +869,8 @@ try {
         'updated_at' => '2026-08-03 15:30:00',
     ]), $steadfastHeaders);
     courierWebhookAssert(
-        courierWebhookOrderStatus($database, $cancelFeeOffId) === 'Cancelled',
-        'Toggle-off Steadfast cancelled did not map to Cancelled.'
+        courierWebhookOrderStatus($database, $cancelFeeOffId) === 'Returned',
+        'Toggle-off Steadfast cancelled did not map to Returned.'
     );
     courierWebhookAssert(
         courierWebhookExpense($database, $cancelFeeOffId) === null,
@@ -924,8 +943,8 @@ try {
             'updated_at' => '2026-08-03 16:00:00',
         ]), $steadfastHeaders);
         courierWebhookAssert(
-            courierWebhookOrderStatus($database, $cogsCancelledId) === 'Cancelled',
-            'COGS-test Steadfast cancelled did not map to Cancelled.'
+            courierWebhookOrderStatus($database, $cogsCancelledId) === 'Returned',
+            'COGS-test Steadfast cancelled did not map to Returned.'
         );
         courierWebhookAssert(
             courierWebhookPayment($database, $cogsCancelledId) === null,
@@ -1253,8 +1272,9 @@ try {
     ) ?? [])['total'] ?? 0);
     courierWebhookAssert($partialExpenseCount === 1, 'Partial confirmation created more than one expense transaction.');
 
-    // With the automatic shipping toggle off, the deferred shipping fee is
-    // still booked at confirmation time (no webhook fee expense existed).
+    // With the automatic shipping toggle off, no courier shipping expense is
+    // booked at confirmation either: the toggle is what enables automatic
+    // shipping accounting (the fee stays on the charge row for manual entry).
     $database->execute('UPDATE courier_settings SET automatically_deduct_shipping_costs = 0');
     $partialOffId = 'cwh-partial-off-' . $stamp;
     $partialOffNumber = 'CWH-PARTIAL-OFF-' . $stamp;
@@ -1281,8 +1301,8 @@ try {
         [':order_id' => $partialOffId]
     );
     courierWebhookAssert(
-        $partialOffShippingTx !== null && abs((float) $partialOffShippingTx['amount'] - 9.50) < 0.001,
-        'Toggle-off partial confirmation lost the deferred shipping expense.'
+        $partialOffShippingTx === null,
+        'Toggle-off partial confirmation booked a shipping expense although automatic shipping costs are off.'
     );
     $database->execute('UPDATE courier_settings SET automatically_deduct_shipping_costs = 1');
 
@@ -1491,12 +1511,12 @@ try {
         'notification_type' => 'delivery_status',
         'consignment_id' => 'SF-RETURN-MONEY-' . $stamp,
         'invoice' => $sfReturnNumber,
-        'status' => 'return',
+        'status' => 'cancelled',
         'cod_amount' => 0,
         'delivery_charge' => 12.5,
         'updated_at' => '2026-08-05 09:00:00',
     ]), $steadfastHeaders);
-    courierWebhookAssert(courierWebhookOrderStatus($database, $sfReturnId) === 'Cancelled', 'Steadfast return did not map to Cancelled.');
+    courierWebhookAssert(courierWebhookOrderStatus($database, $sfReturnId) === 'Returned', 'Steadfast cancelled did not map to Returned.');
     $sfReturnExpense = courierWebhookExpense($database, $sfReturnId);
     courierWebhookAssert(
         $sfReturnExpense !== null && abs((float) $sfReturnExpense['amount'] - 12.50) < 0.001,
@@ -1660,12 +1680,12 @@ try {
         'notification_type' => 'delivery_status',
         'consignment_id' => 'SF-RETURN-OFF-' . $stamp,
         'invoice' => $offReturnNumber,
-        'status' => 'return',
+        'status' => 'cancelled',
         'cod_amount' => 700,
         'delivery_charge' => 20,
         'updated_at' => '2026-08-05 12:30:00',
     ]), $steadfastHeaders);
-    courierWebhookAssert(courierWebhookOrderStatus($database, $offReturnId) === 'Cancelled', 'Toggle-off return did not map to Cancelled.');
+    courierWebhookAssert(courierWebhookOrderStatus($database, $offReturnId) === 'Returned', 'Toggle-off Steadfast cancelled did not map to Returned.');
     courierWebhookAssert(courierWebhookExpense($database, $offReturnId) === null, 'Toggle-off return webhook created an expense.');
     courierWebhookAssert(courierWebhookPayment($database, $offReturnId) === null, 'Toggle-off return webhook created automatic income.');
     $database->execute('UPDATE courier_settings SET automatically_deduct_shipping_costs = 1, automatically_mark_paid_after_delivery = 1');
@@ -1833,6 +1853,11 @@ try {
     $adminActor = $database->fetchOne(
         "SELECT id FROM users WHERE role = 'Admin' AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1"
     );
+    // This block exercises the webhook *saving* toggle, not deferred
+    // accounting: with automatically_record_sales_income still on, a delivered
+    // webhook would stage the order as pending_delivered instead of completing
+    // it, which is covered by its own assertions above.
+    $database->execute('UPDATE courier_settings SET automatically_record_sales_income = 0');
     $toggleOff = $courier->setWebhookSavingEnabled(['enabled' => false]);
     courierWebhookAssert(($toggleOff['savingEnabled'] ?? true) === false, 'Webhook saving toggle did not turn off.');
     courierWebhookAssert(
@@ -1860,6 +1885,7 @@ try {
         [':provider' => 'carrybee', ':consignment' => 'CB-SAVE-OFF-' . $stamp]
     ) ?? [])['total'] ?? 0);
     courierWebhookAssert($saveOffEventCount === 0, 'Toggle-off webhook stored an event row.');
+    $database->execute('UPDATE courier_settings SET automatically_record_sales_income = 1');
 
     $toggleOn = $courier->setWebhookSavingEnabled(['enabled' => true]);
     courierWebhookAssert(($toggleOn['savingEnabled'] ?? false) === true, 'Webhook saving toggle did not turn on.');
@@ -1946,8 +1972,15 @@ try {
     );
 
     $realtimeProvider = (string) file_get_contents($root . '/src/contexts/RealtimeProvider.tsx');
-    courierWebhookAssert(!str_contains($realtimeProvider, 'setInterval'), 'Browser courier polling interval still exists.');
-    courierWebhookAssert(!str_contains($realtimeProvider, 'syncCarryBeeTransferStatuses'), 'Browser still calls courier status sync automatically.');
+    $incidentMode = (string) file_get_contents($root . '/src/config/incidentMode.ts');
+    courierWebhookAssert(
+        str_contains($realtimeProvider, 'ENABLE_CLIENT_COURIER_SYNC'),
+        'Browser courier sync is not gated behind the incident flag.'
+    );
+    courierWebhookAssert(
+        !str_contains($incidentMode, 'VITE_ENABLE_CARRYBEE_SYNC as string | undefined, true'),
+        'Browser courier sync incident fallback still defaults to on.'
+    );
     $courierWorker = (string) file_get_contents($root . '/backend/bin/process_courier_statuses.php');
     $courierScheduler = (string) file_get_contents($root . '/backend/src/CourierStatusScheduler.php');
     courierWebhookAssert(str_contains($courierWorker, "['carrybee', 'paperfly', 'steadfast', 'pathao', 'exchange']"), 'Server fallback worker does not cover every courier status path.');

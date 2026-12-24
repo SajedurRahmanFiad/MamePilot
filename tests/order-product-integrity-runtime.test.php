@@ -45,6 +45,16 @@ $pdo->beginTransaction();
 try {
     $capabilitySettings = $database->fetchOne('SELECT id FROM app_capability_settings LIMIT 1');
     if ($capabilitySettings === null) {
+        // A freshly provisioned database has the table but no row yet (the app
+        // only inserts one the first time capabilities are saved), so create
+        // the default row here instead of failing before any assertion runs.
+        $database->execute(
+            "INSERT INTO app_capability_settings (id, business_mode) VALUES (:id, 'general_retail')",
+            [':id' => 'app-capabilities-default']
+        );
+        $capabilitySettings = $database->fetchOne('SELECT id FROM app_capability_settings LIMIT 1');
+    }
+    if ($capabilitySettings === null) {
         throw new RuntimeException('Local capability settings are unavailable.');
     }
     $database->execute(

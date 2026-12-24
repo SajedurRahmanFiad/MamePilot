@@ -407,6 +407,7 @@ CREATE TABLE IF NOT EXISTS app_capability_settings (
   license_api_url VARCHAR(500) NULL,
   license_owner_token VARCHAR(500) NULL,
   tier_key VARCHAR(64) NULL,
+  business_mode VARCHAR(32) NOT NULL DEFAULT 'general_retail',
   plan_name VARCHAR(255) NULL,
   license_status VARCHAR(64) NOT NULL DEFAULT 'local',
   renewal_date DATETIME NULL,

@@ -63,12 +63,16 @@ try {
     if ($checked > 0 && $failed >= $checked) throw new RuntimeException('Every courier API confirmation in this batch failed.');
     $nextOffset = $checked >= $limit ? $offset + $limit : 0;
     $now = $database->nowUtc();
+    // PDO runs with ATTR_EMULATE_PREPARES=false, so a named placeholder may
+    // appear only once per statement: reusing :now here threw
+    // SQLSTATE[HY093] and stopped the cursor (and last_success_at) from ever
+    // being saved, which froze status healing on the oldest batch.
     $database->execute(
         "INSERT INTO courier_poll_worker_state (provider, row_offset, last_run_at, last_success_at, last_error_at, last_error, updated_at)
-         VALUES (:provider, :row_offset, :now, :now, NULL, NULL, :now)
+         VALUES (:provider, :row_offset, :last_run_at, :last_success_at, NULL, NULL, :updated_at)
          ON DUPLICATE KEY UPDATE row_offset = VALUES(row_offset), last_run_at = VALUES(last_run_at),
              last_success_at = VALUES(last_success_at), last_error_at = NULL, last_error = NULL, updated_at = VALUES(updated_at)",
-        [':provider' => $provider, ':row_offset' => $nextOffset, ':now' => $now]
+        [':provider' => $provider, ':row_offset' => $nextOffset, ':last_run_at' => $now, ':last_success_at' => $now, ':updated_at' => $now]
     );
     if (php_sapi_name() === 'cli') echo json_encode(['provider' => $provider, 'offset' => $offset, 'nextOffset' => $nextOffset, 'webhookReconciliation' => $webhookReconciliation] + $result) . "\n";
 } catch (\Throwable $exception) {
@@ -77,10 +81,17 @@ try {
         try {
             $database->execute(
                 "INSERT INTO courier_poll_worker_state (provider, row_offset, last_run_at, last_error_at, last_error, updated_at)
-                 VALUES (:provider, :row_offset, :now, :now, :error, :now)
+                 VALUES (:provider, :row_offset, :last_run_at, :last_error_at, :error, :updated_at)
                  ON DUPLICATE KEY UPDATE last_run_at = VALUES(last_run_at), last_error_at = VALUES(last_error_at),
                      last_error = VALUES(last_error), updated_at = VALUES(updated_at)",
-                [':provider' => $provider, ':row_offset' => $offset ?? 0, ':now' => $now, ':error' => mb_substr($exception->getMessage(), 0, 1000)]
+                [
+                    ':provider' => $provider,
+                    ':row_offset' => $offset ?? 0,
+                    ':last_run_at' => $now,
+                    ':last_error_at' => $now,
+                    ':error' => mb_substr($exception->getMessage(), 0, 1000),
+                    ':updated_at' => $now,
+                ]
             );
         } catch (\Throwable $ignored) {
         }

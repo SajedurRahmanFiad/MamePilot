@@ -2809,7 +2809,7 @@ const SettingsPage: React.FC = () => {
                   <span className="">Steadfast</span> Secrets
                 </h3>
                 <div className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                  Webhook URL: <code className="break-all font-semibold">{courierWebhookEndpoint('steadfast')}</code>. Configure the same auth token in Steadfast and here. Requests must include the bearer token and an HMAC-SHA256 signature of the raw body. A lightweight server check confirms open consignments if a webhook is missed.
+                  Webhook URL: <code className="break-all font-semibold">{courierWebhookEndpoint('steadfast')}</code>. Steadfast sends <code className="font-semibold">Authorization: Bearer</code> with the token it was given in its dashboard — it must match this auth token (or the API Key when this field is left blank). Steadfast does not sign its payloads; an <code className="font-semibold">X-Signature</code> header is only checked when one is actually sent. A lightweight server check confirms open consignments through <code className="font-semibold">/status_by_cid/</code> if a webhook is missed, which also repairs orders that were stuck while webhooks were rejected.
                 </div>
                 <div className="space-y-4">
                   <div className="space-y-2">
@@ -2860,7 +2860,7 @@ const SettingsPage: React.FC = () => {
                         value={courierSettings.steadfast.webhookAuthToken}
                         onChange={e => setCourierSettings({...courierSettings, steadfast: {...courierSettings.steadfast, webhookAuthToken: e.target.value}})}
                         className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
-                        placeholder="Token used by Steadfast for Authorization and HMAC"
+                        placeholder="Token Steadfast sends as Bearer (falls back to API Key)"
                       />
                     </div>
                   </div>

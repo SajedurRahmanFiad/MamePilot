@@ -547,6 +547,7 @@ CREATE TABLE IF NOT EXISTS app_capability_settings (
   license_api_url VARCHAR(500) NULL,
   license_owner_token VARCHAR(500) NULL,
   tier_key VARCHAR(64) NULL,
+  business_mode VARCHAR(32) NOT NULL DEFAULT 'general_retail',
   plan_name VARCHAR(255) NULL,
   license_status VARCHAR(64) NOT NULL DEFAULT 'local',
   renewal_date DATETIME NULL,
@@ -4226,6 +4227,15 @@ CALL sp_add_col('invoice_settings', 'enable_order_collages', 'TINYINT(1) NOT NUL
 
 -- Migration: 2026-12-22_woocommerce_created_by_website_label.sql
 CALL sp_create_idx('woocommerce_order_links', 'idx_wc_order_links_order_id', 'order_id');
+
+-- Migration: 2026-12-24_app_capability_business_mode.sql
+-- OperationsApi::isSofaCoverBusinessMode() reads business_mode on every order
+-- update. The column only existed on the central server, so on an app database
+-- that never received it every updateOrder() call failed with
+-- SQLSTATE[42S22] Unknown column 'business_mode', which silently blocked
+-- courier webhooks and status polling from changing any order status.
+-- Existing rows keep the general-retail behaviour.
+CALL sp_add_col('app_capability_settings', 'business_mode', 'VARCHAR(32) NOT NULL DEFAULT ''general_retail''');
 
 DROP VIEW IF EXISTS orders_with_customer_creator;
 

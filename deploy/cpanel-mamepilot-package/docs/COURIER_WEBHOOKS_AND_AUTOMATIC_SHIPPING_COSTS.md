@@ -15,7 +15,7 @@ Open **Settings > Courier**. Each available courier shows its exact webhook URL.
 | CarryBee | `?provider=carrybee` | Copy CarryBee's webhook signature into **Webhook signature**. |
 | Paperfly | `?provider=paperfly` | Use the same secret token in Paperfly and **Webhook secret token**. |
 | Pathao | `?provider=pathao` | MamePilot verifies incoming `X-PATHAO-Signature` against **Webhook header value**. Its separate **Merchant webhook integration secret** is returned in `X-Pathao-Merchant-Webhook-Integration-Secret` for Pathao's dashboard check. |
-| Steadfast | `?provider=steadfast` | Store the Steadfast auth token in **Webhook Auth Token**. Steadfast must send it as `Authorization: Bearer ...` and sign the raw body in `X-Signature` with HMAC-SHA256. |
+| Steadfast | `?provider=steadfast` | Steadfast sends no signature, only `Authorization: Bearer <token>`. Put the token Steadfast uses in **Webhook Auth Token**; when that field is blank the **API Key** is accepted instead. An `X-Signature` header is optional and is only verified when it is present (HMAC-SHA256 of the raw body). |
 
 The URL must be public, use HTTPS, and accept a `POST` request. A successful notification receives HTTP 200. Requests with a missing or incorrect verification value are rejected.
 
@@ -45,6 +45,12 @@ If a notification fails, re-check that the secret in CarryBee and the secret in 
 | Returned | Returned |
 | Cancelled | Cancelled |
 | Created, tracking-only, or unknown | Saved for reference; no unsafe status change |
+
+Steadfast's `delivered_approval_pending`, `partial_delivered_approval_pending`, and `cancelled_approval_pending` are applied like their final status: the parcel's outcome is already known and only the merchant's confirmation in the Steadfast portal is outstanding, so leaving the order untouched would keep it stuck. `hold`, `in_review`, `unknown`, and `unknown_approval_pending` are ignored like any unknown status.
+
+### Healing orders that missed a webhook
+
+A notification that fails verification is rejected before it is stored, so it cannot be replayed later. Orders in that situation are repaired by the server worker: it walks open consignments provider by provider, reads each parcel through the courier status endpoint (`GET /status_by_cid/{consignment_id}` for Steadfast) and applies the same status mapping as a webhook. Browser tabs never poll couriers by default; `VITE_ENABLE_CARRYBEE_SYNC=1` re-enables the old 10-minute browser sync as an incident fallback.
 
 A late older message cannot move an order backward after it is Completed, Returned, Cancelled, or Exchange delivered. A delayed message for the original parcel also cannot complete an exchange parcel by mistake.
 
