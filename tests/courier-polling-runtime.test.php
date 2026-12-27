@@ -107,4 +107,41 @@ $carrybeeUpdated = $webhookOrderUpdateBuilder->invoke($courierApi, 'carrybee', [
 ], ['status' => 'Courier assigned', 'history' => '{}', 'isExchange' => false], ['id' => 'test-charge']);
 courierPollingAssert(!isset($carrybeeUpdated['status']), 'CarryBee order.updated moved an order to Picked.');
 
+// Steadfast never webhooks "pending": the portal only groups those parcels
+// under one state, which the worker sweeps in a single request ahead of the
+// rotating order window, and the same classifier must still read a per
+// consignment status response the same way.
+courierPollingAssert(
+    str_contains($courier, '/parcel_states/delivery_processing'),
+    'Steadfast pending sweep does not read the portal pending state.'
+);
+courierPollingAssert(
+    str_contains($courier, 'markSteadfastPendingOrdersPicked('),
+    'Steadfast pending sweep is not wired into the status sync.'
+);
+$parsePending = new ReflectionMethod(CourierApi::class, 'parseSteadfastPendingParcels');
+$parsePending->setAccessible(true);
+$parsedParcels = $parsePending->invoke($courierApi, [
+    'status' => 200,
+    'state' => 'delivery_processing',
+    'data' => [
+        ['consignment_id' => 338691813, 'invoice' => 'BDH-17199', 'status' => 'pending'],
+        ['consignment_id' => 338916280, 'invoice' => 'BDH-17256', 'status' => 'in_review'],
+        ['consignment_id' => 338963070, 'invoice' => '', 'status' => 'pending'],
+        ['consignment_id' => '', 'invoice' => 'BDH-NO-ID', 'status' => 'pending'],
+        ['consignment' => ['consignment_id' => 42, 'invoice' => 'BDH-NESTED', 'status' => 'pending']],
+    ],
+    'meta' => ['per_page' => 100, 'last_page' => 1],
+]);
+courierPollingAssert(count($parsedParcels) === 3, 'Steadfast pending sweep kept a non-pending or id-less parcel.');
+courierPollingAssert(($parsedParcels[0]['consignmentId'] ?? '') === '338691813', 'Steadfast pending sweep dropped the consignment id.');
+courierPollingAssert(($parsedParcels[2]['invoice'] ?? '') === 'BDH-NESTED', 'Steadfast pending sweep did not read a nested consignment parcel.');
+courierPollingAssert($parsePending->invoke($courierApi, 'not-an-array') === [], 'Steadfast pending sweep parsed a non-JSON portal response.');
+$steadfastClassifier = new ReflectionMethod(CourierApi::class, 'classifySteadfastDeliveryStatus');
+$steadfastClassifier->setAccessible(true);
+$steadfastPendingStatus = $steadfastClassifier->invoke($courierApi, ['status' => 200, 'delivery_status' => 'pending']);
+courierPollingAssert(($steadfastPendingStatus['status'] ?? null) === 'Picked', 'Steadfast polling did not map pending to Picked.');
+$steadfastInReviewStatus = $steadfastClassifier->invoke($courierApi, ['status' => 200, 'delivery_status' => 'in_review']);
+courierPollingAssert(($steadfastInReviewStatus['status'] ?? null) === null, 'Steadfast polling advanced an order that is still in review.');
+
 echo "Courier fallback polling runtime checks passed.\n";

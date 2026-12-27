@@ -1640,6 +1640,22 @@ final class CourierApi extends BaseService
         $limit = max(1, min(1000000, (int) ($params['limit'] ?? 1000000)));
         $offset = max(0, min(1000000, (int) ($params['offset'] ?? 0)));
 
+        // Pending sweep first: "pending" is the one Steadfast status that is
+        // never webhooked, and the rotating window below only reaches a given
+        // consignment once per full cycle, so without this an order would sit
+        // in "Courier assigned" for hours. Swept orders stay out of $checked
+        // because the window, not the sweep, owns the offset cursor.
+        $updated = 0;
+        try {
+            $updated = $this->markSteadfastPendingOrdersPicked(
+                $this->fetchSteadfastPendingParcels($settings ?? [], $this->requestTimeout($params))
+            );
+        } catch (\Throwable $exception) {
+            // The rotating window still heals pending orders when the portal
+            // state endpoint is unavailable, so a failed sweep is not fatal.
+            error_log('Steadfast pending sweep failed: ' . $exception->getMessage());
+        }
+
         $rows = $this->database->fetchAll(
             "SELECT id, order_number, items, status, history, steadfast_consignment_id
              FROM orders
@@ -1652,7 +1668,6 @@ final class CourierApi extends BaseService
         );
 
         $checked = 0;
-        $updated = 0;
         $failed = 0;
         foreach ($rows as $row) {
             $consignmentId = trim((string) ($row['steadfast_consignment_id'] ?? ''));
@@ -1752,6 +1767,158 @@ final class CourierApi extends BaseService
         }
 
         return ['checked' => $checked, 'updated' => $updated, 'failed' => $failed];
+    }
+
+    /**
+     * Steadfast never sends a webhook while a parcel's delivery_status is
+     * "pending", so polling is the only signal that can move a local order to
+     * Picked, and the rotating order window below only reaches one consignment
+     * per page per run. The portal groups every pending parcel into a single
+     * state, so one paged request sweeps the whole pending set instead.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<int, array{consignmentId: string, invoice: string}>
+     */
+    private function fetchSteadfastPendingParcels(array $settings, int $timeoutSeconds): array
+    {
+        $baseUrl = rtrim(trim((string) ($settings['steadfast_base_url'] ?? '')), '/');
+        $apiKey = trim((string) ($settings['steadfast_api_key'] ?? ''));
+        $secretKey = trim((string) ($settings['steadfast_secret_key'] ?? ''));
+        if ($baseUrl === '' || $apiKey === '' || $secretKey === '') {
+            return [];
+        }
+
+        $parcels = [];
+        $page = 1;
+        $lastPage = 1;
+        // Ten pages of 100 is far more than a merchant's open pending set and
+        // keeps a misbehaving portal response from looping forever.
+        while ($page <= $lastPage && $page <= 10) {
+            $response = $this->request(
+                'GET',
+                $baseUrl . '/parcel_states/delivery_processing?page=' . $page . '&per_page=100',
+                ['Api-Key: ' . $apiKey, 'Secret-Key: ' . $secretKey],
+                null,
+                $timeoutSeconds
+            );
+            if ((int) ($response['status'] ?? 0) !== 200) {
+                break;
+            }
+            $body = $response['json'] ?? null;
+            if (!is_array($body)) {
+                break;
+            }
+            $parcels = array_merge($parcels, $this->parseSteadfastPendingParcels($body));
+            $lastPage = max(1, (int) (($body['meta']['last_page'] ?? 1)));
+            $page += 1;
+        }
+
+        return $parcels;
+    }
+
+    /**
+     * Pick the pending consignments out of a `/parcel_states/{state}` body.
+     * Every other status the portal reports in that state is ignored, so a
+     * status Steadfast later adds to the group can never advance an order.
+     *
+     * @param mixed $body
+     * @return array<int, array{consignmentId: string, invoice: string}>
+     */
+    private function parseSteadfastPendingParcels(mixed $body): array
+    {
+        if (!is_array($body)) {
+            return [];
+        }
+        $items = is_array($body['data'] ?? null) ? $body['data'] : [];
+        $parcels = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            // Some portal versions nest the parcel under "consignment".
+            $row = is_array($item['consignment'] ?? null) ? array_merge($item, $item['consignment']) : $item;
+            $consignmentId = trim((string) ($row['consignment_id'] ?? ''));
+            $status = strtolower(trim((string) ($row['status'] ?? $row['delivery_status'] ?? '')));
+            if ($consignmentId === '' || $consignmentId === '0' || $status !== 'pending') {
+                continue;
+            }
+            $parcels[] = [
+                'consignmentId' => $consignmentId,
+                'invoice' => trim((string) ($row['invoice'] ?? '')),
+            ];
+        }
+        return $parcels;
+    }
+
+    /**
+     * Move every open local order whose consignment is pending at Steadfast to
+     * Picked, writing the same history note and automatic charge the rotating
+     * window would have written. Returns how many orders moved; an order that
+     * cannot be written is logged and skipped instead of aborting the sweep.
+     *
+     * @param array<int, array{consignmentId: string, invoice: string}> $parcels
+     */
+    private function markSteadfastPendingOrdersPicked(array $parcels): int
+    {
+        if ($parcels === []) {
+            return 0;
+        }
+
+        $bindings = [];
+        $placeholders = [];
+        foreach (array_values($parcels) as $index => $parcel) {
+            $key = ':pending_cid_' . $index;
+            $placeholders[] = $key;
+            $bindings[$key] = (string) $parcel['consignmentId'];
+        }
+
+        $rows = $this->database->fetchAll(
+            "SELECT id, order_number, status, history, steadfast_consignment_id
+             FROM orders
+             WHERE deleted_at IS NULL
+               AND status IN ('Draft', 'On Hold', 'Processing', 'Courier assigned', 'Picked')
+               AND steadfast_consignment_id IN (" . implode(', ', $placeholders) . ')
+             ORDER BY created_at ASC',
+            $bindings
+        );
+
+        $updated = 0;
+        foreach ($rows as $row) {
+            if (trim((string) ($row['status'] ?? '')) === 'Picked') {
+                continue;
+            }
+            $history = is_array(json_decode((string) ($row['history'] ?? ''), true))
+                ? json_decode((string) $row['history'], true)
+                : [];
+            $updates = ['history' => $history, 'status' => 'Picked'];
+            $updates['history']['picked'] = $updates['history']['picked']
+                ?? ('Marked picked automatically from Steadfast delivery status "pending" on ' . gmdate('c'));
+
+            try {
+                $this->attachSyncedCharge(
+                    $updates,
+                    'steadfast',
+                    ['status' => 200, 'delivery_status' => 'pending'],
+                    (string) ($row['steadfast_consignment_id'] ?? ''),
+                    (string) ($row['order_number'] ?? ''),
+                    (string) $row['id']
+                );
+                $this->updateOrderAsCourierSystem([
+                    'id' => (string) $row['id'],
+                    'updates' => $updates,
+                ]);
+                $updated += 1;
+            } catch (\Throwable $exception) {
+                error_log(sprintf(
+                    'Steadfast pending sweep skipped order %s (%s): %s',
+                    (string) $row['id'],
+                    (string) ($row['order_number'] ?? ''),
+                    $exception->getMessage()
+                ));
+            }
+        }
+
+        return $updated;
     }
 
     /**

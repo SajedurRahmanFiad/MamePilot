@@ -636,6 +636,37 @@ try {
     ]), $steadfastHeaders);
     courierWebhookAssert(courierWebhookOrderStatus($database, $steadfastPendingId) === 'Picked', 'Steadfast pending did not map to Picked.');
 
+    // Steadfast never webhooks "pending", so the polling sweep is the only
+    // path that can pick these orders up: one portal state lists every
+    // pending parcel and the worker marks the matching open orders Picked.
+    $steadfastSweepId = 'cwh-sf-pending-sweep-' . $stamp;
+    $steadfastSweepNumber = 'CWH-SF-PENDING-SWEEP-' . $stamp;
+    $steadfastSweepConsignment = 'SF-PENDING-SWEEP-' . $stamp;
+    createCourierWebhookOrder($database, $actor, $nextSequence, $steadfastSweepId, $steadfastSweepNumber, 'Courier assigned', $customerId, [
+        'steadfast' => $steadfastSweepConsignment,
+    ]);
+    $pendingSweep = new ReflectionMethod(CourierApi::class, 'markSteadfastPendingOrdersPicked');
+    $pendingSweep->setAccessible(true);
+    $swept = $pendingSweep->invoke($courier, [
+        ['consignmentId' => $steadfastSweepConsignment, 'invoice' => $steadfastSweepNumber],
+        ['consignmentId' => 'SF-PENDING-UNKNOWN-' . $stamp, 'invoice' => 'CWH-PENDING-UNKNOWN'],
+    ]);
+    courierWebhookAssert($swept === 1, 'Steadfast pending sweep did not pick up exactly the matching order.');
+    courierWebhookAssert(
+        courierWebhookOrderStatus($database, $steadfastSweepId) === 'Picked',
+        'Steadfast pending sweep did not mark a Courier assigned order Picked.'
+    );
+    $sweepRow = $database->fetchOne('SELECT history FROM orders WHERE id = :id', [':id' => $steadfastSweepId]);
+    $sweepHistory = json_decode((string) ($sweepRow['history'] ?? ''), true);
+    courierWebhookAssert(
+        is_array($sweepHistory) && str_contains((string) ($sweepHistory['picked'] ?? ''), 'Steadfast delivery status'),
+        'Steadfast pending sweep did not record why the order was picked.'
+    );
+    $alreadyPicked = $pendingSweep->invoke($courier, [
+        ['consignmentId' => $steadfastSweepConsignment, 'invoice' => $steadfastSweepNumber],
+    ]);
+    courierWebhookAssert($alreadyPicked === 0, 'Steadfast pending sweep rewrote an order that is already Picked.');
+
     // Courier tracking timeline: Steadfast tracking_update messages are
     // persisted per order, retries deduplicate on the event key, and the
     // CLI reconciliation replay attaches a later-created order to the row.

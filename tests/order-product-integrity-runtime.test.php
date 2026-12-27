@@ -42,8 +42,9 @@ $unitId = 'opi-unit-' . $stamp;
 $orderId = 'opi-order-' . $stamp;
 
 $pdo->beginTransaction();
+$originalBusinessMode = null;
 try {
-    $capabilitySettings = $database->fetchOne('SELECT id FROM app_capability_settings LIMIT 1');
+    $capabilitySettings = $database->fetchOne('SELECT id, business_mode FROM app_capability_settings LIMIT 1');
     if ($capabilitySettings === null) {
         // A freshly provisioned database has the table but no row yet (the app
         // only inserts one the first time capabilities are saved), so create
@@ -52,11 +53,12 @@ try {
             "INSERT INTO app_capability_settings (id, business_mode) VALUES (:id, 'general_retail')",
             [':id' => 'app-capabilities-default']
         );
-        $capabilitySettings = $database->fetchOne('SELECT id FROM app_capability_settings LIMIT 1');
+        $capabilitySettings = $database->fetchOne('SELECT id, business_mode FROM app_capability_settings LIMIT 1');
     }
     if ($capabilitySettings === null) {
         throw new RuntimeException('Local capability settings are unavailable.');
     }
+    $originalBusinessMode = trim((string) ($capabilitySettings['business_mode'] ?? ''));
     $database->execute(
         "UPDATE app_capability_settings SET business_mode = 'sofa_cover' WHERE id = :id",
         [':id' => (string) $capabilitySettings['id']]
@@ -185,5 +187,15 @@ try {
 } finally {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
+    }
+    // MySQL implicitly commits an open transaction on DDL, so the rollback
+    // above can miss the sofa_cover switch. Leaving it behind puts every later
+    // test in the wrong business mode, so restore the mode this run started
+    // with regardless.
+    if ($originalBusinessMode !== null && $originalBusinessMode !== '') {
+        $database->execute(
+            'UPDATE app_capability_settings SET business_mode = :business_mode',
+            [':business_mode' => $originalBusinessMode]
+        );
     }
 }
