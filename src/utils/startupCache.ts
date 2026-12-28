@@ -22,6 +22,10 @@ export type SystemDefaultsSnapshot = {
   calculateCogsFromPurchasePrice: boolean;
   automaticFraudCheckOnOrderCreation?: boolean;
   lowStockThreshold?: number;
+  whatsappAlertsEnabled?: boolean;
+  alertPhoneNumber?: string;
+  smsBalanceAlertThreshold?: number;
+  subscriptionExpiryAlertDays?: number;
 };
 
 function readEntry<T>(key: string): CacheEntry<T> | null {

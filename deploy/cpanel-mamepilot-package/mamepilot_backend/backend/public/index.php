@@ -87,6 +87,10 @@ try {
     register_shutdown_function(static function () use ($woocommerceProductSyncScheduler): void {
         $woocommerceProductSyncScheduler->triggerIfNeeded();
     });
+    $adminAlertScheduler = new \App\AdminAlertScheduler($database, $auth, $config);
+    register_shutdown_function(static function () use ($adminAlertScheduler): void {
+        $adminAlertScheduler->triggerIfNeeded();
+    });
     $serviceLifecycle = new \App\ServiceLifecycle($database, $config);
     $featureAccess = new FeatureAccess($database, $auth);
     $dispatcher = new BusinessActionDispatcher($database, $auth, $config);

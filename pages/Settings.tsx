@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { Send } from 'lucide-react';
 import { db, saveDb } from '../db';
 import { ICONS, formatCurrency, getStatusDisplayName } from '../constants';
 import { Button, DashboardSettingsPanel, PermissionsSettingsPanel, NumericInput } from '../components';
@@ -22,7 +23,7 @@ import {
   useBeginMetaAdsOAuth,
   useSyncMetaAds,
   useUpdateMetaAdsSettings,
-  useUpdateVoiceSurveySettings, useUpdateBeSmartSettings, useUpdateSmsSettings
+  useUpdateVoiceSurveySettings, useUpdateBeSmartSettings, useUpdateSmsSettings, useSendAdminAlertWhatsApp
 } from '../src/hooks/useMutations';
 import { useAuth } from '../src/contexts/AuthProvider';
 import { useToastNotifications } from '../src/contexts/ToastContext';
@@ -216,6 +217,10 @@ const SettingsPage: React.FC = () => {
     productSelectionMode: 'simple',
     calculateCogsFromPurchasePrice: false,
     lowStockThreshold: 10,
+    whatsappAlertsEnabled: false,
+    alertPhoneNumber: '',
+    smsBalanceAlertThreshold: 0,
+    subscriptionExpiryAlertDays: 3,
   });
   const [cogsBackfillStatus, setCogsBackfillStatus] = useState<OrderCogsBackfillStatus | null>(null);
   const [cogsBackfillRunning, setCogsBackfillRunning] = useState(false);
@@ -440,6 +445,17 @@ const SettingsPage: React.FC = () => {
     systemDefaultsDirtyFieldsRef.current.add(field);
     setSystemDefaults((current) => ({ ...current, [field]: value }));
   }, []);
+
+  const sendAdminAlertMutation = useSendAdminAlertWhatsApp();
+  const sendTestAlertMessage = useCallback(async () => {
+    const toastId = toast.loading('Sending test WhatsApp message...');
+    try {
+      await sendAdminAlertMutation.mutateAsync({});
+      toast.update(toastId, 'Test WhatsApp message sent. Check the configured notification number.', 'success');
+    } catch (error) {
+      toast.update(toastId, error instanceof Error ? error.message : 'The test WhatsApp message could not be sent.', 'error');
+    }
+  }, [sendAdminAlertMutation, toast]);
 
   const isDeveloper = user?.role === 'Developer';
 
@@ -1736,6 +1752,84 @@ const SettingsPage: React.FC = () => {
                       </span>
                     </div>
                   </label>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-gray-100 bg-white p-5 space-y-5">
+                <div>
+                  <h4 className="text-sm font-black text-gray-900">WhatsApp Alerts</h4>
+                  <p className="mt-1 text-xs leading-5 text-gray-500">
+                    Receive a WhatsApp message when the SMS balance drops to the threshold or the service subscription is about to expire. Alerts are sent through the WhatsApp connection configured in the WhatsApp tab.
+                  </p>
+                </div>
+                <label className="flex items-start gap-3 cursor-pointer p-4 rounded-xl border border-gray-100 bg-gray-50/50 hover:bg-gray-50 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={systemDefaults.whatsappAlertsEnabled ?? false}
+                    onChange={e => setSystemDefaultField('whatsappAlertsEnabled', e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[var(--primary-color,#0f2f57)] focus:ring-[var(--primary-color,#0f2f57)]"
+                  />
+                  <span>
+                    <span className="block text-sm font-bold text-gray-800">Enable WhatsApp notifications</span>
+                    <span className="mt-1 block text-xs leading-5 text-gray-600">
+                      Send an alert for a low SMS balance and for subscription expiry or expiration.
+                    </span>
+                  </span>
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Notification Phone Number</label>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={systemDefaults.alertPhoneNumber ?? ''}
+                      onChange={e => setSystemDefaultField('alertPhoneNumber', e.target.value)}
+                      placeholder="8801XXXXXXXXX"
+                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
+                    />
+                    <p className="text-xs font-medium text-gray-400">Include the international country code, e.g. 8801712345678.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">SMS Balance Threshold</label>
+                    <NumericInput
+                      value={systemDefaults.smsBalanceAlertThreshold ?? 0}
+                      onChange={value => setSystemDefaultField('smsBalanceAlertThreshold', Math.min(999999, Math.max(0, Math.round(value * 100) / 100)))}
+                      className="bg-gray-50 border border-gray-100 rounded-xl px-4 py-3"
+                      allowDecimals={true}
+                      decimalPlaces={2}
+                    />
+                    <p className="text-xs font-medium text-gray-400">A WhatsApp alert is sent when the SMS balance falls to or below this amount. Set 0 to disable.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Notify Days Before Subscription Expiry</label>
+                    <NumericInput
+                      value={systemDefaults.subscriptionExpiryAlertDays ?? 3}
+                      onChange={value => setSystemDefaultField('subscriptionExpiryAlertDays', Math.min(365, Math.max(0, Math.floor(value || 0))))}
+                      className="bg-gray-50 border border-gray-100 rounded-xl px-4 py-3"
+                      allowDecimals={false}
+                    />
+                    <p className="text-xs font-medium text-gray-400">
+                      A daily WhatsApp alert starts this many days before the subscription expires and continues every day after it expires.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Test the Connection</label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={sendTestAlertMessage}
+                      disabled={!hasCapability('whatsapp') || !(systemDefaults.alertPhoneNumber ?? '').trim()}
+                      loading={sendAdminAlertMutation.isPending}
+                      icon={<Send size={17} />}
+                    >
+                      Send Test Message
+                    </Button>
+                    <p className="text-xs font-medium text-gray-400">
+                      {hasCapability('whatsapp')
+                        ? 'Sends a test message to the configured notification number using the WhatsApp connection.'
+                        : 'The WhatsApp capability is not enabled for your account.'}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>

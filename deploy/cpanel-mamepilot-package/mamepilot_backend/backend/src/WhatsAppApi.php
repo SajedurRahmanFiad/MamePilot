@@ -374,6 +374,58 @@ final class WhatsAppApi extends BaseService
         ];
     }
 
+    /**
+     * Send a plain-text admin alert to the configured notification number.
+     * Used by the Settings "Send test message" button and by the
+     * AdminAlertScheduler for low SMS balance / subscription expiry alerts.
+     *
+     * @return array<string, mixed>
+     */
+    public function sendAdminAlertWhatsApp(array $params = []): array
+    {
+        $this->requireAdmin();
+        $this->ensureTables();
+
+        $phone = $this->normalizeAlertPhone($params['phone'] ?? '');
+        if ($phone === '') {
+            $defaults = $this->database->fetchOne('SELECT alert_phone_number FROM system_defaults LIMIT 1');
+            $phone = $this->normalizeAlertPhone($defaults['alert_phone_number'] ?? '');
+        }
+        if ($phone === '') {
+            throw new RuntimeException('Enter the notification phone number (with international country code) in Settings → Defaults first.');
+        }
+
+        $text = trim((string) ($params['text'] ?? ''));
+        if ($text === '') {
+            $text = 'MamePilot test alert: WhatsApp notifications are configured correctly. Low SMS balance and subscription expiry alerts will be sent to this number.';
+        }
+        if (mb_strlen($text) > 4096) {
+            throw new RuntimeException('WhatsApp text messages are limited to 4,096 characters.');
+        }
+
+        $settings = $this->requireConfiguredSettings();
+        $contact = $this->upsertInboundContact($phone, 'MamePilot Alerts');
+        $response = $this->graphRequest('POST', '/' . rawurlencode((string) $settings['phone_number_id']) . '/messages', [
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $phone,
+            'type' => 'text',
+            'text' => ['preview_url' => false, 'body' => $text],
+        ], $settings);
+        $messageId = (string) (($response['messages'][0]['id'] ?? '') ?: $this->uuid4());
+        $this->storeOutboundMessage($contact, $messageId, 'text', $text, null, null, null, 'accepted', null);
+        return ['ok' => true, 'to' => $phone, 'messageId' => $messageId];
+    }
+
+    private function normalizeAlertPhone($value): string
+    {
+        $phone = preg_replace('/[^0-9]/', '', (string) ($value ?? '')) ?? '';
+        if (strlen($phone) < 10 || strlen($phone) > 15 || str_starts_with($phone, '0')) {
+            return '';
+        }
+        return $phone;
+    }
+
     /** @return array<string, mixed> */
     public function fetchWhatsAppContacts(array $params = []): array
     {

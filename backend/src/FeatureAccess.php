@@ -274,6 +274,7 @@ final class FeatureAccess
         'syncWhatsAppBusinessAppData' => 'whatsapp',
         'updateWhatsAppWelcomeExperience' => 'whatsapp',
         'testWhatsAppConnection' => 'whatsapp',
+        'sendAdminAlertWhatsApp' => 'whatsapp',
         'fetchWhatsAppContacts' => 'whatsapp',
         'fetchWhatsAppMessages' => 'whatsapp',
         'createWhatsAppConversation' => 'whatsapp',

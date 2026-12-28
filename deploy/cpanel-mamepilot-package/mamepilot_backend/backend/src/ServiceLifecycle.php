@@ -100,6 +100,7 @@ final class ServiceLifecycle
         'sendWhatsAppMessage',
         'sendWhatsAppMediaMessage',
         'sendWhatsAppTemplate',
+        'sendAdminAlertWhatsApp',
         'testWhatsAppConnection',
         'updateWhatsAppSettings',
         'updateWhatsAppPushPreference',

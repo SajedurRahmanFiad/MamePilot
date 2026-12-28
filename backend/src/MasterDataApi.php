@@ -2321,6 +2321,10 @@ final class MasterDataApi extends BaseService
             'calculateCogsFromPurchasePrice' => (bool) ($row['calculate_cogs_from_purchase_price'] ?? false),
             'automaticFraudCheckOnOrderCreation' => (bool) ($row['automatic_fraud_check_on_order_creation'] ?? false),
             'lowStockThreshold' => (int) ($row['low_stock_threshold'] ?? 10),
+            'whatsappAlertsEnabled' => (bool) ($row['whatsapp_alerts_enabled'] ?? false),
+            'alertPhoneNumber' => (string) ($row['alert_phone_number'] ?? ''),
+            'smsBalanceAlertThreshold' => (float) ($row['sms_balance_alert_threshold'] ?? 0),
+            'subscriptionExpiryAlertDays' => (int) ($row['subscription_expiry_alert_days'] ?? 3),
         ];
     }
 
@@ -2409,6 +2413,62 @@ final class MasterDataApi extends BaseService
                 );
             }
             $payload['low_stock_threshold'] = $lowStockThreshold;
+        }
+        if (array_key_exists('whatsappAlertsEnabled', $params)) {
+            if (!$this->columnExists('system_defaults', 'whatsapp_alerts_enabled')) {
+                $this->database->execute(
+                    "ALTER TABLE `system_defaults` ADD COLUMN `whatsapp_alerts_enabled` TINYINT(1) NOT NULL DEFAULT 0"
+                );
+            }
+            $payload['whatsapp_alerts_enabled'] = (int) (bool) $params['whatsappAlertsEnabled'];
+        }
+        if (array_key_exists('alertPhoneNumber', $params)) {
+            $alertPhoneNumber = preg_replace('/[^0-9]/', '', (string) $params['alertPhoneNumber']) ?? '';
+            if ($alertPhoneNumber !== '' && (strlen($alertPhoneNumber) < 10 || strlen($alertPhoneNumber) > 15 || str_starts_with($alertPhoneNumber, '0'))) {
+                throw new ApiException(
+                    'The notification phone number must include the international country code (for example 88017XXXXXXXXX).',
+                    422,
+                    'INVALID_ALERT_PHONE_NUMBER'
+                );
+            }
+            if (!$this->columnExists('system_defaults', 'alert_phone_number')) {
+                $this->database->execute(
+                    "ALTER TABLE `system_defaults` ADD COLUMN `alert_phone_number` VARCHAR(32) NULL"
+                );
+            }
+            $payload['alert_phone_number'] = $alertPhoneNumber !== '' ? $alertPhoneNumber : null;
+        }
+        if (array_key_exists('smsBalanceAlertThreshold', $params)) {
+            $smsBalanceAlertThreshold = round((float) $params['smsBalanceAlertThreshold'], 2);
+            if ($smsBalanceAlertThreshold < 0 || $smsBalanceAlertThreshold > 999999) {
+                throw new ApiException(
+                    'The SMS balance alert threshold must be between 0 and 999999.',
+                    422,
+                    'INVALID_SMS_BALANCE_ALERT_THRESHOLD'
+                );
+            }
+            if (!$this->columnExists('system_defaults', 'sms_balance_alert_threshold')) {
+                $this->database->execute(
+                    "ALTER TABLE `system_defaults` ADD COLUMN `sms_balance_alert_threshold` DECIMAL(12,2) NOT NULL DEFAULT 0.00"
+                );
+            }
+            $payload['sms_balance_alert_threshold'] = $smsBalanceAlertThreshold;
+        }
+        if (array_key_exists('subscriptionExpiryAlertDays', $params)) {
+            $subscriptionExpiryAlertDays = (int) $params['subscriptionExpiryAlertDays'];
+            if ($subscriptionExpiryAlertDays < 0 || $subscriptionExpiryAlertDays > 365) {
+                throw new ApiException(
+                    'The subscription expiry alert days must be between 0 and 365.',
+                    422,
+                    'INVALID_SUBSCRIPTION_EXPIRY_ALERT_DAYS'
+                );
+            }
+            if (!$this->columnExists('system_defaults', 'subscription_expiry_alert_days')) {
+                $this->database->execute(
+                    "ALTER TABLE `system_defaults` ADD COLUMN `subscription_expiry_alert_days` INT NOT NULL DEFAULT 3"
+                );
+            }
+            $payload['subscription_expiry_alert_days'] = $subscriptionExpiryAlertDays;
         }
 
         $row = $this->database->fetchOne('SELECT id FROM system_defaults LIMIT 1');

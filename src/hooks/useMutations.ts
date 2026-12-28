@@ -107,6 +107,7 @@ import {
   syncWhatsAppBusinessAppData,
   updateWhatsAppWelcomeExperience,
   testWhatsAppConnection,
+  sendAdminAlertWhatsApp,
   createWhatsAppConversation,
   markWhatsAppConversationRead,
   sendWhatsAppMessage,
@@ -3151,6 +3152,11 @@ export function useUpdateWhatsAppWelcomeExperience(): UseMutationResult<WhatsApp
 export function useTestWhatsAppConnection(): UseMutationResult<{ ok: boolean; phoneNumberId: string; displayPhoneNumber: string; verifiedName: string; qualityRating: string; platformType?: string; isOnBizApp?: boolean }, Error, void, unknown> {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn: () => testWhatsAppConnection(), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['whatsapp', 'settings'] }) });
+}
+
+export function useSendAdminAlertWhatsApp(): UseMutationResult<{ ok: boolean; to: string; messageId: string }, Error, { phone?: string; text?: string }, unknown> {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: (payload: { phone?: string; text?: string } = {}) => sendAdminAlertWhatsApp(payload), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['whatsapp'] }) });
 }
 
 export function useCreateWhatsAppConversation(): UseMutationResult<WhatsAppContact, Error, { phoneNumber: string; name?: string }, unknown> {

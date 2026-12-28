@@ -1622,6 +1622,10 @@ export interface Settings {
     calculateCogsFromPurchasePrice: boolean;
     automaticFraudCheckOnOrderCreation?: boolean;
     lowStockThreshold: number;
+    whatsappAlertsEnabled?: boolean;
+    alertPhoneNumber?: string;
+    smsBalanceAlertThreshold?: number;
+    subscriptionExpiryAlertDays?: number;
   };
   categories: {
     id: string;
