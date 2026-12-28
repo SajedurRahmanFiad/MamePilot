@@ -404,7 +404,6 @@ final class WhatsAppApi extends BaseService
         }
 
         $settings = $this->requireConfiguredSettings();
-        $contact = $this->upsertInboundContact($phone, 'MamePilot Alerts');
         $response = $this->graphRequest('POST', '/' . rawurlencode((string) $settings['phone_number_id']) . '/messages', [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
@@ -412,7 +411,11 @@ final class WhatsAppApi extends BaseService
             'type' => 'text',
             'text' => ['preview_url' => false, 'body' => $text],
         ], $settings);
-        $messageId = (string) (($response['messages'][0]['id'] ?? '') ?: $this->uuid4());
+        $messageId = trim((string) ($response['messages'][0]['id'] ?? ''));
+        if ($messageId === '') {
+            throw new RuntimeException('Meta accepted no WhatsApp message ID. The test message was not confirmed; check the WhatsApp API response and configuration.');
+        }
+        $contact = $this->upsertInboundContact($phone, 'MamePilot Alerts');
         $this->storeOutboundMessage($contact, $messageId, 'text', $text, null, null, null, 'accepted', null);
         return ['ok' => true, 'to' => $phone, 'messageId' => $messageId];
     }

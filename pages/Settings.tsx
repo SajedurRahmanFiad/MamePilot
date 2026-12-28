@@ -450,8 +450,8 @@ const SettingsPage: React.FC = () => {
   const sendTestAlertMessage = useCallback(async () => {
     const toastId = toast.loading('Sending test WhatsApp message...');
     try {
-      await sendAdminAlertMutation.mutateAsync({});
-      toast.update(toastId, 'Test WhatsApp message sent. Check the configured notification number.', 'success');
+      const result = await sendAdminAlertMutation.mutateAsync({});
+      toast.update(toastId, `WhatsApp accepted the test message for delivery to +${result.to}. Delivery is not confirmed yet; check its status in the WhatsApp inbox.`, 'success');
     } catch (error) {
       toast.update(toastId, error instanceof Error ? error.message : 'The test WhatsApp message could not be sent.', 'error');
     }

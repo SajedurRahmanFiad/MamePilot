@@ -90,6 +90,12 @@ whatsappAlertAssert(
     str_contains($sendSource, 'normalizeAlertPhone'),
     'Admin alert sends must normalize the configured notification number.'
 );
+whatsappAlertAssert(
+    str_contains($sendSource, '$response[\'messages\'][0][\'id\']')
+        && str_contains($sendSource, 'Meta accepted no WhatsApp message ID')
+        && !str_contains($sendSource, '$this->uuid4();'),
+    'Admin alert sends must not report success or invent a message ID without Meta confirmation.'
+);
 
 // --- Capability and lifecycle gates -----------------------------------------
 
@@ -165,6 +171,11 @@ whatsappAlertAssert(
     str_contains($settingsSource, 'sendTestAlertMessage')
         && str_contains($settingsSource, 'useSendAdminAlertWhatsApp'),
     'The Defaults tab must send a test message through the configured WhatsApp connection.'
+);
+whatsappAlertAssert(
+    str_contains($settingsSource, 'accepted the test message for delivery')
+        && str_contains($settingsSource, 'Delivery is not confirmed yet'),
+    'The test-message success notice must distinguish API acceptance from confirmed delivery.'
 );
 
 // --- Schema and migration ---------------------------------------------------
