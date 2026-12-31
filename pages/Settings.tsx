@@ -11,7 +11,7 @@ import {
   useCategories, usePaymentMethods, useUnits,
   useCompanySettings, useOrderSettings, useInvoiceSettings,
   useSystemDefaults, useCourierSettings, useAccounts, useProducts, useWalletSettings, usePermissionsSettings, useDashboardSettings, useMetaAdsConnectionStatus, useMetaAdsSettings, useMetaAdsSyncStatus,
-  useVoiceSurveySettings, useBeSmartSettings, useSmsSettings
+  useVoiceSurveySettings, useBeSmartSettings, useSmsSettings, useWhatsAppTemplates
 } from '../src/hooks/useQueries';
 import {
   useCreateCategory, useDeleteCategory,
@@ -70,6 +70,7 @@ const SettingsPage: React.FC = () => {
     canSyncAds,
   } = useRolePermissions();
   const { hasCapability, hasSubCapability, capabilities, settings: capabilitySettings, isLoading: capabilitiesLoading } = useCapabilities(Boolean(user));
+  const alertTemplatesQuery = useWhatsAppTemplates(activeTab === 'defaults' && hasCapability('whatsapp'));
   const terminology = getBusinessTerminology(capabilitySettings?.businessMode);
   const canUseSteadfast = hasSubCapability('steadfast_courier');
   const canUseCarryBee = hasSubCapability('carrybee_courier');
@@ -224,6 +225,13 @@ const SettingsPage: React.FC = () => {
     smsBalanceAlertThreshold: 0,
     subscriptionExpiryAlertDays: 3,
   });
+  const alertTemplates = alertTemplatesQuery.data?.data ?? [];
+  const configuredAlertTemplateName = systemDefaults.alertTemplateName ?? '';
+  const configuredAlertTemplateLanguage = systemDefaults.alertTemplateLanguage ?? 'en_US';
+  const selectedAlertTemplate = alertTemplates.find((template) =>
+    template.name === configuredAlertTemplateName && template.language === configuredAlertTemplateLanguage
+  );
+  const configuredTemplateNameExists = alertTemplates.some((template) => template.name === configuredAlertTemplateName);
   const [cogsBackfillStatus, setCogsBackfillStatus] = useState<OrderCogsBackfillStatus | null>(null);
   const [cogsBackfillRunning, setCogsBackfillRunning] = useState(false);
   const systemDefaultsDirtyFieldsRef = useRef<Set<SystemDefaultField>>(new Set());
@@ -1792,26 +1800,58 @@ const SettingsPage: React.FC = () => {
                     <p className="text-xs font-medium text-gray-400">Include the international country code, e.g. 8801712345678.</p>
                   </div>
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Approved WhatsApp Template Name</label>
-                    <input
-                      type="text"
-                      value={systemDefaults.alertTemplateName ?? ''}
-                      onChange={e => setSystemDefaultField('alertTemplateName', e.target.value.trim().toLowerCase())}
-                      placeholder="mamepilot_account_alert"
-                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
-                    />
-                    <p className="text-xs font-medium text-gray-400">Use the template name/slug shown in WhatsApp Manager, not its display text. Its body must contain one text variable: {'{{1}}'}.</p>
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Approved WhatsApp Alert Template</label>
+                    <select
+                      value={selectedAlertTemplate ? `${selectedAlertTemplate.name}|${selectedAlertTemplate.language}` : ''}
+                      onChange={e => {
+                        const template = alertTemplates.find(candidate => `${candidate.name}|${candidate.language}` === e.target.value);
+                        if (!template) return;
+                        setSystemDefaultField('alertTemplateName', template.name);
+                        setSystemDefaultField('alertTemplateLanguage', template.language);
+                      }}
+                      disabled={alertTemplatesQuery.isLoading || alertTemplates.length === 0}
+                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl disabled:opacity-60"
+                    >
+                      <option value="">
+                        {alertTemplatesQuery.isLoading ? 'Loading approved templates…' : 'Select an approved template'}
+                      </option>
+                      {alertTemplates.map(template => (
+                        <option key={`${template.name}|${template.language}`} value={`${template.name}|${template.language}`}>
+                          {template.name} — {template.language} ({template.category})
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-xs font-medium text-gray-400">Choose the template with the alert text variable {'{{1}}'} in its body. The exact language shown here is sent to Meta.</p>
+                    {alertTemplatesQuery.isError && (
+                      <p className="text-xs font-medium text-red-600">
+                        Could not load templates from the connected WhatsApp Business account: {alertTemplatesQuery.error.message}
+                      </p>
+                    )}
+                    {alertTemplatesQuery.isSuccess && !configuredTemplateNameExists && configuredAlertTemplateName && (
+                      <p className="text-xs font-medium text-amber-700">
+                        “{configuredAlertTemplateName}” is not listed for the connected WhatsApp Business account. Confirm the WhatsApp connection/account or template approval.
+                      </p>
+                    )}
+                    {alertTemplatesQuery.isSuccess && configuredTemplateNameExists && !selectedAlertTemplate && (
+                      <p className="text-xs font-medium text-amber-700">
+                        This template is approved in another language. Select its listed language above.
+                      </p>
+                    )}
+                    {alertTemplatesQuery.isSuccess && alertTemplates.length === 0 && (
+                      <p className="text-xs font-medium text-amber-700">
+                        No approved templates are available in the connected WhatsApp Business account.
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Template Language Code</label>
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Selected Template Language</label>
                     <input
                       type="text"
-                      value={systemDefaults.alertTemplateLanguage ?? 'en_US'}
-                      onChange={e => setSystemDefaultField('alertTemplateLanguage', e.target.value.trim())}
-                      placeholder="en_US"
-                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
+                      value={configuredAlertTemplateLanguage}
+                      readOnly
+                      className="w-full px-4 py-3 bg-gray-100 border border-gray-100 rounded-xl text-gray-500"
                     />
-                    <p className="text-xs font-medium text-gray-400">Must exactly match the approved template language, e.g. en_US or bn.</p>
+                    <p className="text-xs font-medium text-gray-400">Automatically set from the selected template, e.g. en_US or en.</p>
                   </div>
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">SMS Balance Threshold</label>

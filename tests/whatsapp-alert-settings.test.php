@@ -183,6 +183,12 @@ whatsappAlertAssert(
     'The Defaults tab must render the WhatsApp Alerts section with all four settings and a test button.'
 );
 whatsappAlertAssert(
+    str_contains($settingsSource, 'useWhatsAppTemplates(activeTab === \'defaults\'')
+        && str_contains($settingsSource, 'template.language')
+        && str_contains($settingsSource, 'not listed for the connected WhatsApp Business account'),
+    'Alert template selection must use the exact approved template and language exposed by the connected WABA.'
+);
+whatsappAlertAssert(
     str_contains($settingsSource, 'sendTestAlertMessage')
         && str_contains($settingsSource, 'useSendAdminAlertWhatsApp'),
     'The Defaults tab must send a test message through the configured WhatsApp connection.'
