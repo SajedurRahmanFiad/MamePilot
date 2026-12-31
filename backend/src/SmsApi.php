@@ -136,7 +136,7 @@ final class SmsApi extends BaseService
         $recipients = 0;
         $firstFailure = null;
         foreach ($messages as $message) {
-            $result = $this->sendAutomaticOrderMessageResult($orderId, $message);
+            $result = $this->sendAutomaticOrderMessageResult($orderId, $message, $sendTiming === 'after_courier_assigned');
             if ($result['status'] === 'sent') {
                 $recipients += (int) ($result['recipients'] ?? 0);
             } elseif ($result['status'] === 'failed' && $firstFailure === null) {
@@ -208,11 +208,13 @@ final class SmsApi extends BaseService
     }
 
     /** @return array{status: string, reason: string, message: string, recipients?: int, providerError?: int} */
-    private function sendAutomaticOrderMessageResult(string $orderId, string $message): array
+    private function sendAutomaticOrderMessageResult(string $orderId, string $message, bool $includeTrackingUrl = false): array
     {
         try {
             $order = $this->database->fetchOne(
-                'SELECT o.id, o.order_number, o.total AS total_amount, o.page_snapshot, c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone, c.address AS customer_address
+                'SELECT o.id, o.order_number, o.total AS total_amount, o.page_snapshot, o.history,
+                        o.steadfast_tracking_link, o.carrybee_consignment_id, o.paperfly_tracking_number, o.pathao_consignment_id,
+                        c.id AS customer_id, c.name AS customer_name, c.phone AS customer_phone, c.address AS customer_address
                  FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
                  WHERE o.id = :id AND o.deleted_at IS NULL',
                 [':id' => $orderId]
@@ -232,6 +234,7 @@ final class SmsApi extends BaseService
             'Total Price' => $order['total_amount'] ?? '',
             'Order Number' => $order['order_number'] ?? '',
             'Company Name' => is_array($pageSnapshot) ? ($pageSnapshot['name'] ?? '') : '',
+            'Tracking URL' => $includeTrackingUrl ? $this->trackingUrlFromOrder($order) : '',
         ] as $key => $value) {
             $message = str_replace('{{' . $key . '}}', (string) $value, $message);
         }
@@ -242,6 +245,48 @@ final class SmsApi extends BaseService
             error_log('Could not send automatic SMS for order ' . $orderId . ': ' . $exception->getMessage());
             return ['status' => 'failed', 'reason' => 'provider_rejected', 'message' => $exception->getMessage()];
         }
+    }
+
+    /** @param array<string, mixed> $order */
+    private function trackingUrlFromOrder(array $order): string
+    {
+        $references = [
+            'steadfast' => trim((string) ($order['steadfast_tracking_link'] ?? '')),
+            'carrybee' => trim((string) ($order['carrybee_consignment_id'] ?? '')),
+            'paperfly' => trim((string) ($order['order_number'] ?? '')) ?: trim((string) ($order['paperfly_tracking_number'] ?? '')),
+            'pathao' => trim((string) ($order['pathao_consignment_id'] ?? '')),
+        ];
+        $history = json_decode((string) ($order['history'] ?? '{}'), true);
+        $courierHistory = strtolower(is_array($history) ? (string) ($history['courier'] ?? '') : '');
+        $preferredCourier = null;
+        foreach (['paperfly', 'carrybee', 'pathao', 'steadfast'] as $courier) {
+            if (str_contains($courierHistory, $courier)) {
+                $preferredCourier = $courier;
+                break;
+            }
+        }
+
+        $trackingUrl = static function (string $courier) use ($references): string {
+            $reference = $references[$courier] ?? '';
+            if ($reference === '') return '';
+            return match ($courier) {
+                'steadfast' => $reference,
+                'carrybee' => 'https://merchant.carrybee.com/order-track/' . rawurlencode($reference),
+                'paperfly' => 'https://go.paperfly.com.bd/track/order/' . rawurlencode($reference),
+                'pathao' => 'https://merchant.pathao.com/public-tracking?consignment_id=' . rawurlencode($reference),
+                default => '',
+            };
+        };
+
+        if ($preferredCourier !== null) {
+            $preferredUrl = $trackingUrl($preferredCourier);
+            if ($preferredUrl !== '') return $preferredUrl;
+        }
+        foreach (['pathao', 'paperfly', 'carrybee', 'steadfast'] as $courier) {
+            $url = $trackingUrl($courier);
+            if ($url !== '') return $url;
+        }
+        return '';
     }
 
     /** @return array<string, string> */

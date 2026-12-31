@@ -2724,7 +2724,7 @@ const SettingsPage: React.FC = () => {
                       )}
                       <div className="space-y-3">
                         <div className="flex flex-wrap gap-2">
-                          {SMS_TEMPLATE_VARIABLES.map((variable) => (
+                          {[...SMS_TEMPLATE_VARIABLES, ...(rule.sendTiming === 'after_courier_assigned' ? ['Tracking URL'] : [])].map((variable) => (
                             <button type="button" className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700" key={variable} onMouseDown={(event) => event.preventDefault()} onClick={() => insertSmsVariable(variable)}>{translateBusinessInventoryTerms(variable, capabilitySettings?.businessMode)}</button>
                           ))}
                         </div>
