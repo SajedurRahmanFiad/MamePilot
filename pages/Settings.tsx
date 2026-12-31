@@ -219,6 +219,8 @@ const SettingsPage: React.FC = () => {
     lowStockThreshold: 10,
     whatsappAlertsEnabled: false,
     alertPhoneNumber: '',
+    alertTemplateName: '',
+    alertTemplateLanguage: 'en_US',
     smsBalanceAlertThreshold: 0,
     subscriptionExpiryAlertDays: 3,
   });
@@ -1759,7 +1761,7 @@ const SettingsPage: React.FC = () => {
                 <div>
                   <h4 className="text-sm font-black text-gray-900">WhatsApp Alerts</h4>
                   <p className="mt-1 text-xs leading-5 text-gray-500">
-                    Receive a WhatsApp message when the SMS balance drops to the threshold or the service subscription is about to expire. Alerts are sent through the WhatsApp connection configured in the WhatsApp tab.
+                    Receive WhatsApp template messages when the SMS balance drops to the threshold or the service subscription is about to expire. Alerts are sent through the WhatsApp connection configured in the WhatsApp tab.
                   </p>
                 </div>
                 <label className="flex items-start gap-3 cursor-pointer p-4 rounded-xl border border-gray-100 bg-gray-50/50 hover:bg-gray-50 transition-colors">
@@ -1788,6 +1790,28 @@ const SettingsPage: React.FC = () => {
                       className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
                     />
                     <p className="text-xs font-medium text-gray-400">Include the international country code, e.g. 8801712345678.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Approved WhatsApp Template Name</label>
+                    <input
+                      type="text"
+                      value={systemDefaults.alertTemplateName ?? ''}
+                      onChange={e => setSystemDefaultField('alertTemplateName', e.target.value.trim().toLowerCase())}
+                      placeholder="mamepilot_account_alert"
+                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
+                    />
+                    <p className="text-xs font-medium text-gray-400">Use the template name/slug shown in WhatsApp Manager, not its display text. Its body must contain one text variable: {'{{1}}'}.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Template Language Code</label>
+                    <input
+                      type="text"
+                      value={systemDefaults.alertTemplateLanguage ?? 'en_US'}
+                      onChange={e => setSystemDefaultField('alertTemplateLanguage', e.target.value.trim())}
+                      placeholder="en_US"
+                      className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl"
+                    />
+                    <p className="text-xs font-medium text-gray-400">Must exactly match the approved template language, e.g. en_US or bn.</p>
                   </div>
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">SMS Balance Threshold</label>
@@ -1826,7 +1850,7 @@ const SettingsPage: React.FC = () => {
                     </Button>
                     <p className="text-xs font-medium text-gray-400">
                       {hasCapability('whatsapp')
-                        ? 'Sends a test message to the configured notification number using the WhatsApp connection.'
+                        ? 'Sends a test notification using the approved template configured above.'
                         : 'The WhatsApp capability is not enabled for your account.'}
                     </p>
                   </div>

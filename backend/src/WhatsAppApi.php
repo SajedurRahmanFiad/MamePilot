@@ -386,21 +386,27 @@ final class WhatsAppApi extends BaseService
         $this->requireAdmin();
         $this->ensureTables();
 
+        $defaults = $this->database->fetchOne('SELECT alert_phone_number, alert_template_name, alert_template_language FROM system_defaults LIMIT 1');
         $phone = $this->normalizeAlertPhone($params['phone'] ?? '');
         if ($phone === '') {
-            $defaults = $this->database->fetchOne('SELECT alert_phone_number FROM system_defaults LIMIT 1');
             $phone = $this->normalizeAlertPhone($defaults['alert_phone_number'] ?? '');
         }
         if ($phone === '') {
             throw new RuntimeException('Enter the notification phone number (with international country code) in Settings → Defaults first.');
         }
 
+        $templateName = trim((string) ($defaults['alert_template_name'] ?? ''));
+        if ($templateName === '') {
+            throw new RuntimeException('Set the approved WhatsApp alert template name in Settings → Defaults before sending alerts.');
+        }
+        $templateLanguage = trim((string) ($defaults['alert_template_language'] ?? 'en_US')) ?: 'en_US';
+
         $text = trim((string) ($params['text'] ?? ''));
         if ($text === '') {
-            $text = 'MamePilot test alert: WhatsApp notifications are configured correctly. Low SMS balance and subscription expiry alerts will be sent to this number.';
+            $text = 'This is a test alert. WhatsApp template delivery is working.';
         }
-        if (mb_strlen($text) > 4096) {
-            throw new RuntimeException('WhatsApp text messages are limited to 4,096 characters.');
+        if (mb_strlen($text) > 1024) {
+            throw new RuntimeException('WhatsApp alert template text parameters are limited to 1,024 characters.');
         }
 
         $settings = $this->requireConfiguredSettings();
@@ -408,12 +414,19 @@ final class WhatsAppApi extends BaseService
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
             'to' => $phone,
-            'type' => 'text',
-            'text' => ['preview_url' => false, 'body' => $text],
+            'type' => 'template',
+            'template' => [
+                'name' => $templateName,
+                'language' => ['code' => $templateLanguage],
+                'components' => [[
+                    'type' => 'body',
+                    'parameters' => [['type' => 'text', 'text' => $text]],
+                ]],
+            ],
         ], $settings);
         $messageId = trim((string) ($response['messages'][0]['id'] ?? ''));
         if ($messageId === '') {
-            throw new RuntimeException('Meta accepted no WhatsApp message ID. The test message was not confirmed; check the WhatsApp API response and configuration.');
+            throw new RuntimeException('Meta accepted no WhatsApp message ID. The alert was not confirmed; check the template name, language, and WhatsApp API response.');
         }
         $contact = $this->upsertInboundContact($phone, 'MamePilot Alerts');
         $this->storeOutboundMessage($contact, $messageId, 'text', $text, null, null, null, 'accepted', null);

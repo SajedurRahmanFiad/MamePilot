@@ -21,6 +21,7 @@ $typesSource = (string) file_get_contents($root . '/types.ts');
 $queriesSource = (string) file_get_contents($root . '/src/services/supabaseQueries.ts');
 $mutationsSource = (string) file_get_contents($root . '/src/hooks/useMutations.ts');
 $migrationSource = (string) file_get_contents($root . '/migrations/2026-12-28_whatsapp_alert_settings.sql');
+$templateMigrationSource = (string) file_get_contents($root . '/migrations/2026-12-31_whatsapp_alert_template.sql');
 $schemaSource = (string) file_get_contents($root . '/backend/database/schema-only.sql');
 
 // --- System defaults persistence -------------------------------------------
@@ -32,7 +33,7 @@ whatsappAlertAssert(
     'Unable to locate fetchSystemDefaults.'
 );
 $fetchSource = substr($masterSource, $fetchStart, $fetchEnd - $fetchStart);
-foreach (['whatsappAlertsEnabled', 'alertPhoneNumber', 'smsBalanceAlertThreshold', 'subscriptionExpiryAlertDays'] as $field) {
+foreach (['whatsappAlertsEnabled', 'alertPhoneNumber', 'alertTemplateName', 'alertTemplateLanguage', 'smsBalanceAlertThreshold', 'subscriptionExpiryAlertDays'] as $field) {
     whatsappAlertAssert(
         str_contains($fetchSource, "'{$field}'"),
         "fetchSystemDefaults must return the {$field} setting."
@@ -46,7 +47,7 @@ whatsappAlertAssert(
     'Unable to locate updateSystemDefaults.'
 );
 $updateSource = substr($masterSource, $updateStart, $normalizeStart - $updateStart);
-foreach (['whatsappAlertsEnabled', 'alertPhoneNumber', 'smsBalanceAlertThreshold', 'subscriptionExpiryAlertDays'] as $field) {
+foreach (['whatsappAlertsEnabled', 'alertPhoneNumber', 'alertTemplateName', 'alertTemplateLanguage', 'smsBalanceAlertThreshold', 'subscriptionExpiryAlertDays'] as $field) {
     whatsappAlertAssert(
         str_contains($updateSource, "array_key_exists('{$field}', \$params)"),
         "updateSystemDefaults must persist the {$field} setting."
@@ -65,6 +66,11 @@ whatsappAlertAssert(
 whatsappAlertAssert(
     str_contains($updateSource, 'columnExists(\'system_defaults\', \'whatsapp_alerts_enabled\')'),
     'New alert columns must be created lazily for existing databases.'
+);
+whatsappAlertAssert(
+    str_contains($updateSource, 'INVALID_ALERT_TEMPLATE_NAME')
+        && str_contains($updateSource, 'INVALID_ALERT_TEMPLATE_LANGUAGE'),
+    'The approved alert template name and language must be validated.'
 );
 
 // --- WhatsApp test/alert send action ----------------------------------------
@@ -95,6 +101,13 @@ whatsappAlertAssert(
         && str_contains($sendSource, 'Meta accepted no WhatsApp message ID')
         && !str_contains($sendSource, '$this->uuid4();'),
     'Admin alert sends must not report success or invent a message ID without Meta confirmation.'
+);
+whatsappAlertAssert(
+    str_contains($sendSource, "'type' => 'template'")
+        && str_contains($sendSource, "'name' => \$templateName")
+        && str_contains($sendSource, "'code' => \$templateLanguage")
+        && str_contains($sendSource, "'text' => \$text"),
+    'Admin alerts must use the configured approved template and pass alert text as its body variable.'
 );
 
 // --- Capability and lifecycle gates -----------------------------------------
@@ -143,7 +156,7 @@ whatsappAlertAssert(
 
 // --- Frontend ---------------------------------------------------------------
 
-foreach (['whatsappAlertsEnabled', 'alertPhoneNumber', 'smsBalanceAlertThreshold', 'subscriptionExpiryAlertDays'] as $field) {
+foreach (['whatsappAlertsEnabled', 'alertPhoneNumber', 'alertTemplateName', 'alertTemplateLanguage', 'smsBalanceAlertThreshold', 'subscriptionExpiryAlertDays'] as $field) {
     whatsappAlertAssert(str_contains($typesSource, "{$field}?:"), "types.ts must declare {$field}.");
     whatsappAlertAssert(
         str_contains($queriesSource, $field),
@@ -162,6 +175,8 @@ whatsappAlertAssert(
     str_contains($settingsSource, 'WhatsApp Alerts')
         && str_contains($settingsSource, 'Send Test Message')
         && str_contains($settingsSource, "setSystemDefaultField('alertPhoneNumber'")
+        && str_contains($settingsSource, "setSystemDefaultField('alertTemplateName'")
+        && str_contains($settingsSource, "setSystemDefaultField('alertTemplateLanguage'")
         && str_contains($settingsSource, "setSystemDefaultField('smsBalanceAlertThreshold'")
         && str_contains($settingsSource, "setSystemDefaultField('subscriptionExpiryAlertDays'")
         && str_contains($settingsSource, "setSystemDefaultField('whatsappAlertsEnabled'"),
@@ -188,6 +203,13 @@ foreach (['whatsapp_alerts_enabled', 'alert_phone_number', 'sms_balance_alert_th
     whatsappAlertAssert(
         str_contains($schemaSource, "sp_add_col('system_defaults', '{$column}'"),
         'schema-only.sql must be updated with the migration (CLAUDE.md).'
+    );
+}
+foreach (['alert_template_name', 'alert_template_language'] as $column) {
+    whatsappAlertAssert(
+        str_contains($templateMigrationSource, "sp_add_col('system_defaults', '{$column}'")
+            && str_contains($schemaSource, "sp_add_col('system_defaults', '{$column}'"),
+        "The approved template setting {$column} must be included in the migration and schema-only.sql."
     );
 }
 whatsappAlertAssert(

@@ -2323,6 +2323,8 @@ final class MasterDataApi extends BaseService
             'lowStockThreshold' => (int) ($row['low_stock_threshold'] ?? 10),
             'whatsappAlertsEnabled' => (bool) ($row['whatsapp_alerts_enabled'] ?? false),
             'alertPhoneNumber' => (string) ($row['alert_phone_number'] ?? ''),
+            'alertTemplateName' => (string) ($row['alert_template_name'] ?? ''),
+            'alertTemplateLanguage' => (string) ($row['alert_template_language'] ?? 'en_US'),
             'smsBalanceAlertThreshold' => (float) ($row['sms_balance_alert_threshold'] ?? 0),
             'subscriptionExpiryAlertDays' => (int) ($row['subscription_expiry_alert_days'] ?? 3),
         ];
@@ -2437,6 +2439,39 @@ final class MasterDataApi extends BaseService
                 );
             }
             $payload['alert_phone_number'] = $alertPhoneNumber !== '' ? $alertPhoneNumber : null;
+        }
+        if (array_key_exists('alertTemplateName', $params)) {
+            $alertTemplateName = trim((string) $params['alertTemplateName']);
+            if ($alertTemplateName !== '' && preg_match('/^[a-z0-9_]{1,512}$/', $alertTemplateName) !== 1) {
+                throw new ApiException(
+                    'The WhatsApp template name must use lowercase letters, numbers, and underscores.',
+                    422,
+                    'INVALID_ALERT_TEMPLATE_NAME'
+                );
+            }
+            if (!$this->columnExists('system_defaults', 'alert_template_name')) {
+                $this->database->execute(
+                    "ALTER TABLE `system_defaults` ADD COLUMN `alert_template_name` VARCHAR(512) NULL"
+                );
+            }
+            $payload['alert_template_name'] = $alertTemplateName !== '' ? $alertTemplateName : null;
+        }
+        if (array_key_exists('alertTemplateLanguage', $params)) {
+            $alertTemplateLanguage = trim((string) $params['alertTemplateLanguage']);
+            if ($alertTemplateLanguage === '') $alertTemplateLanguage = 'en_US';
+            if (preg_match('/^[a-z]{2,3}(?:_[A-Z]{2})?$/', $alertTemplateLanguage) !== 1) {
+                throw new ApiException(
+                    'Enter the WhatsApp template language code, for example en_US or bn.',
+                    422,
+                    'INVALID_ALERT_TEMPLATE_LANGUAGE'
+                );
+            }
+            if (!$this->columnExists('system_defaults', 'alert_template_language')) {
+                $this->database->execute(
+                    "ALTER TABLE `system_defaults` ADD COLUMN `alert_template_language` VARCHAR(16) NOT NULL DEFAULT 'en_US'"
+                );
+            }
+            $payload['alert_template_language'] = $alertTemplateLanguage;
         }
         if (array_key_exists('smsBalanceAlertThreshold', $params)) {
             $smsBalanceAlertThreshold = round((float) $params['smsBalanceAlertThreshold'], 2);

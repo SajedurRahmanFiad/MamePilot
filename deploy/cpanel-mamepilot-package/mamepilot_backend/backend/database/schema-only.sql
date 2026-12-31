@@ -4260,6 +4260,12 @@ CREATE TABLE IF NOT EXISTS admin_alert_log (
     UNIQUE KEY uniq_admin_alert_log_key (alert_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Migration: 2026-12-31_whatsapp_alert_template.sql
+-- Configure the approved utility template used for outbound WhatsApp alerts.
+CALL sp_add_col('system_defaults', 'alert_template_name', 'VARCHAR(512) NULL');
+
+CALL sp_add_col('system_defaults', 'alert_template_language', 'VARCHAR(16) NOT NULL DEFAULT ''en_US''');
+
 DROP VIEW IF EXISTS orders_with_customer_creator;
 
 CREATE VIEW orders_with_customer_creator AS

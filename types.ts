@@ -1624,6 +1624,8 @@ export interface Settings {
     lowStockThreshold: number;
     whatsappAlertsEnabled?: boolean;
     alertPhoneNumber?: string;
+    alertTemplateName?: string;
+    alertTemplateLanguage?: string;
     smsBalanceAlertThreshold?: number;
     subscriptionExpiryAlertDays?: number;
   };
